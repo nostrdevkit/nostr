@@ -58,6 +58,7 @@
 - Add `TagMut`, `TagsMut` and `TagRef`
 - Add `HttpMethod::DELETE` for NIP-98
 - Add NIP-73 `iso3166` country IDs
+- Support `NIP-A3` payto payment targets (https://github.com/nostrdevkit/nostr/pull/1467)
 
 ### Fixed
 
@@ -121,7 +122,7 @@
 
 ## v0.45.5 - 2026/09/11
 
-### Fixed 
+### Fixed
 
 - Include LICENSE file
 
