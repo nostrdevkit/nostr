@@ -29,6 +29,10 @@
 
 ## Unreleased
 
+### Added
+
+- Support event expiration (https://github.com/nostrdevkit/nostr/pull/1474)
+
 ### Fixed
 
 - Reject deleted events

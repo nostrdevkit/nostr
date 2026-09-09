@@ -155,6 +155,16 @@ impl<'a> DatabaseTag<'a> {
         let tag_value: &str = self.get(1);
         Some((tag_name, tag_value))
     }
+
+    /// Return the expiration timestamp if it's `expiration` tag
+    #[inline]
+    pub(super) fn expiration(&self) -> Option<u64> {
+        if self.kind() == "expiration" {
+            return self.content().and_then(|t| u64::from_str(t).ok());
+        }
+
+        None
+    }
 }
 
 #[derive(Debug, Clone)]
