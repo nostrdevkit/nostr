@@ -14,13 +14,14 @@ keywords = ["nostr", "blossom"]
 [dependencies]
 base64.workspace = true
 bitcoin_hashes.workspace = true
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 nostr = { workspace = true, features = ["std"] }
 opaquerr = { workspace = true, features = ["alloc"] }
-reqwest = { workspace = true, default-features = false, features = ["http2", "json", "rustls-tls"] }
+reqwest = { workspace = true, default-features = false, features = ["http2", "json", "rustls-tls", "stream"] }
 serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
 
 [dev-dependencies]
 clap = { version = "4.6", features = ["derive"] }
 nostr = { workspace = true, features = ["std", "os-rng"] }
-serde_json.workspace = true
 tokio = { workspace = true, features = ["full"] }

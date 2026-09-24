@@ -1,10 +1,12 @@
 //! Implements a Blossom client for interacting with Blossom servers
 
+use std::pin::pin;
 use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use bitcoin_hashes::sha256::Hash as Sha256Hash;
+use futures_util::StreamExt;
 use nostr::prelude::*;
 use nostr::types::Url;
 #[cfg(not(target_arch = "wasm32"))]
@@ -24,6 +26,8 @@ use crate::bud02::BlobDescriptor;
 use crate::bud03::extract_sha256;
 use crate::bud10::BlossomUri;
 use crate::error::{Error, ErrorKind};
+
+const MAX_DESCRIPTOR_BYTES: usize = 64 * 1024;
 
 /// A client for interacting with a Blossom server
 ///
@@ -835,10 +839,32 @@ impl BlossomClient {
         error_message: &'static str,
         response: Response,
     ) -> Result<BlobDescriptor, Error> {
-        match response.status() {
-            StatusCode::OK | StatusCode::CREATED => Ok(response.json().await?),
-            _ => Err(Error::response(error_message, response)),
+        if !matches!(response.status(), StatusCode::OK | StatusCode::CREATED) {
+            return Err(Error::response(error_message, response));
         }
+        let too_large = || {
+            Error::with_static_message(
+                ErrorKind::Invalid,
+                "Blob descriptor exceeds the 64 KiB response limit",
+            )
+        };
+        if response
+            .content_length()
+            .is_some_and(|size| size > MAX_DESCRIPTOR_BYTES as u64)
+        {
+            return Err(too_large());
+        }
+        let mut body = Vec::new();
+        let mut chunks = pin!(response.bytes_stream());
+        while let Some(chunk) = chunks.next().await {
+            let chunk = chunk?;
+            if chunk.len() > MAX_DESCRIPTOR_BYTES - body.len() {
+                return Err(too_large());
+            }
+            body.extend_from_slice(&chunk);
+        }
+        serde_json::from_slice(&body)
+            .map_err(|error| Error::new(ErrorKind::Http, error.to_string()))
     }
 
     /// Returns a default BlossomAuthorization object based on the parameters provided.
@@ -1234,6 +1260,56 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(result, descriptor);
+        request.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn descriptor_response_size_is_bounded_with_and_without_content_length() {
+        for chunked in [false, true] {
+            for oversized in [false, true] {
+                let descriptor = stored_descriptor();
+                let mut body = serde_json::to_string(&descriptor).unwrap();
+                body.extend(std::iter::repeat_n(' ', MAX_DESCRIPTOR_BYTES - body.len()));
+                if oversized {
+                    body.push(' ');
+                }
+                let response = if chunked {
+                    // Separate chunks exercise cumulative accounting without a size header.
+                    let (first, second) = body.split_at(body.len() / 2);
+                    format!(
+                        "HTTP/1.1 201 Created\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n{:x}\r\n{first}\r\n{:x}\r\n{second}\r\n0\r\n\r\n",
+                        first.len(),
+                        second.len()
+                    )
+                } else {
+                    format!(
+                        "HTTP/1.1 201 Created\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                };
+                let (base_url, request) = mock_server(response).await;
+                let result = BlossomClient::new(base_url)
+                    .upload_blob(b"blob".to_vec(), None, None, None::<&Keys>)
+                    .await;
+                if oversized {
+                    assert_eq!(result.unwrap_err().kind(), ErrorKind::Invalid);
+                } else {
+                    assert_eq!(result.unwrap(), descriptor);
+                }
+                request.await.unwrap();
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn descriptor_response_rejects_invalid_json() {
+        let (base_url, request) =
+            mock_server("HTTP/1.1 200 OK\r\nContent-Length: 1\r\nConnection: close\r\n\r\n{").await;
+        let error = BlossomClient::new(base_url)
+            .upload_blob(b"blob".to_vec(), None, None, None::<&Keys>)
+            .await
+            .unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Http);
         request.await.unwrap();
     }
 
