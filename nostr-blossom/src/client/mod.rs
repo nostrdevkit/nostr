@@ -4,7 +4,7 @@ use std::pin::pin;
 use std::time::Duration;
 
 use base64::Engine;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use bitcoin_hashes::sha256::Hash as Sha256Hash;
 use futures_util::StreamExt;
 use nostr::prelude::*;
@@ -14,7 +14,7 @@ use reqwest::header::LOCATION;
 use reqwest::header::{AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, HeaderMap, HeaderValue, RANGE};
 #[cfg(not(target_arch = "wasm32"))]
 use reqwest::redirect::Policy;
-use reqwest::{Client, ClientBuilder, Response, StatusCode};
+use reqwest::{Client, ClientBuilder, RequestBuilder, Response, StatusCode};
 use serde::Serialize;
 
 mod builder;
@@ -87,6 +87,9 @@ impl BlossomClient {
     }
 
     /// Uploads a blob with an optional BUD-07 payment proof.
+    ///
+    /// Signed requests rejected with HTTP 400, 401, or 404 are retried once with
+    /// legacy padded Base64 authorization, reusing the original signed event.
     pub async fn upload_blob_with_payment<T>(
         &self,
         data: Vec<u8>,
@@ -130,7 +133,7 @@ impl BlossomClient {
 
         request = request.headers(headers);
 
-        let response: Response = request.send().await?;
+        let response: Response = self.send_store_request(request).await?;
 
         let descriptor = Self::descriptor_response("Failed to upload blob", response).await?;
         Self::validate_stored_descriptor(&descriptor, hash, data_len as u64)?;
@@ -493,7 +496,8 @@ impl BlossomClient {
     /// Mirrors an existing blob from its public URL.
     ///
     /// This implements BUD-04. The authorization uses the `upload` verb and the
-    /// mirrored blob's hash as required by BUD-11.
+    /// mirrored blob's hash as required by BUD-11. Signed requests rejected with
+    /// HTTP 400, 401, or 404 are retried once with legacy padded Base64 authorization.
     pub async fn mirror_blob<T>(
         &self,
         blob: &BlobDescriptor,
@@ -529,13 +533,12 @@ impl BlossomClient {
         )
         .await?;
 
-        let response = self
+        let request = self
             .client
             .put(url)
             .headers(headers)
-            .json(&MirrorRequest { url: &blob.url })
-            .send()
-            .await?;
+            .json(&MirrorRequest { url: &blob.url });
+        let response = self.send_store_request(request).await?;
         let descriptor = Self::descriptor_response("Failed to mirror blob", response).await?;
         Self::validate_stored_descriptor(&descriptor, blob.sha256, blob.size)?;
         Ok(descriptor)
@@ -801,6 +804,43 @@ impl BlossomClient {
         Ok(())
     }
 
+    async fn send_store_request(&self, request: RequestBuilder) -> Result<Response, Error> {
+        let request = request.build()?;
+        let retry = request.try_clone();
+        let response = self.client.execute(request).await?;
+        if !matches!(
+            response.status(),
+            StatusCode::BAD_REQUEST | StatusCode::UNAUTHORIZED | StatusCode::NOT_FOUND
+        ) {
+            return Ok(response);
+        }
+
+        // Some deployed servers reject BUD-11's newer Base64url encoding.
+        // Retry once with the same signed event and bytes, never by signing again.
+        if let Some(mut retry) = retry {
+            if let Some(legacy) = retry
+                .headers()
+                .get(AUTHORIZATION)
+                .and_then(Self::legacy_authorization)
+            {
+                retry.headers_mut().insert(AUTHORIZATION, legacy);
+                drop(response);
+                return Ok(self.client.execute(retry).await?);
+            }
+        }
+        Ok(response)
+    }
+
+    fn legacy_authorization(header: &HeaderValue) -> Option<HeaderValue> {
+        let encoded = header.to_str().ok()?.strip_prefix("Nostr ")?;
+        let event = URL_SAFE_NO_PAD.decode(encoded).ok()?;
+        let legacy = STANDARD.encode(event);
+        if legacy == encoded {
+            return None;
+        }
+        HeaderValue::from_str(&format!("Nostr {legacy}")).ok()
+    }
+
     fn validate_stored_descriptor(
         descriptor: &BlobDescriptor,
         hash: Sha256Hash,
@@ -1007,44 +1047,53 @@ mod tests {
     use super::*;
 
     async fn mock_server(response: impl Into<String>) -> (Url, JoinHandle<String>) {
-        let response = response.into();
+        let (url, requests) = mock_responses(vec![response.into()]).await;
+        let request = tokio::spawn(async move { requests.await.unwrap().remove(0) });
+        (url, request)
+    }
+
+    async fn mock_responses(responses: Vec<String>) -> (Url, JoinHandle<Vec<String>>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let handle = tokio::spawn(async move {
-            let (mut stream, _) = timeout(Duration::from_secs(2), listener.accept())
-                .await
-                .expect("request deadline elapsed")
-                .unwrap();
-            let mut request = Vec::new();
-            let mut buffer = [0_u8; 4096];
-            loop {
-                let read = timeout(Duration::from_secs(2), stream.read(&mut buffer))
+            let mut requests = Vec::new();
+            for response in responses {
+                let (mut stream, _) = timeout(Duration::from_secs(2), listener.accept())
                     .await
-                    .expect("read deadline elapsed")
+                    .expect("request deadline elapsed")
                     .unwrap();
-                if read == 0 {
-                    break;
-                }
-                request.extend_from_slice(&buffer[..read]);
-                if let Some(headers_end) =
-                    request.windows(4).position(|window| window == b"\r\n\r\n")
-                {
-                    let headers = String::from_utf8_lossy(&request[..headers_end]);
-                    let content_length = headers
-                        .lines()
-                        .find_map(|line| {
-                            let (name, value) = line.split_once(':')?;
-                            name.eq_ignore_ascii_case("content-length")
-                                .then(|| value.trim().parse::<usize>().unwrap())
-                        })
-                        .unwrap_or(0);
-                    if request.len() >= headers_end + 4 + content_length {
+                let mut request = Vec::new();
+                let mut buffer = [0_u8; 4096];
+                loop {
+                    let read = timeout(Duration::from_secs(2), stream.read(&mut buffer))
+                        .await
+                        .expect("read deadline elapsed")
+                        .unwrap();
+                    if read == 0 {
                         break;
                     }
+                    request.extend_from_slice(&buffer[..read]);
+                    if let Some(headers_end) =
+                        request.windows(4).position(|window| window == b"\r\n\r\n")
+                    {
+                        let headers = String::from_utf8_lossy(&request[..headers_end]);
+                        let content_length = headers
+                            .lines()
+                            .find_map(|line| {
+                                let (name, value) = line.split_once(':')?;
+                                name.eq_ignore_ascii_case("content-length")
+                                    .then(|| value.trim().parse::<usize>().unwrap())
+                            })
+                            .unwrap_or(0);
+                        if request.len() >= headers_end + 4 + content_length {
+                            break;
+                        }
+                    }
                 }
+                stream.write_all(response.as_bytes()).await.unwrap();
+                requests.push(String::from_utf8(request).unwrap());
             }
-            stream.write_all(response.as_bytes()).await.unwrap();
-            String::from_utf8(request).unwrap()
+            requests
         });
         (
             Url::parse(&format!("http://{address}/ignored/path")).unwrap(),
@@ -1311,6 +1360,125 @@ mod tests {
             .unwrap_err();
         assert_eq!(error.kind(), ErrorKind::Http);
         request.await.unwrap();
+    }
+
+    fn authorization_value(request: &str) -> &str {
+        request
+            .lines()
+            .find_map(|line| {
+                let (name, value) = line.split_once(':')?;
+                name.eq_ignore_ascii_case("authorization")
+                    .then(|| value.trim().strip_prefix("Nostr ").unwrap())
+            })
+            .unwrap()
+    }
+
+    fn legacy_test_options() -> BlossomAuthorizationOptions {
+        // These Unicode bytes force the standard and URL-safe alphabets to differ,
+        // independently of timestamps, keys, and signature length.
+        BlossomAuthorizationOptions {
+            content: Some("࿿࿿࿿".to_owned()),
+            ..Default::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn uploads_and_mirrors_retry_legacy_encoding_with_the_same_event() {
+        for status in ["400 Bad Request", "401 Unauthorized", "404 Not Found"] {
+            for mirror in [false, true] {
+                let descriptor = stored_descriptor();
+                let body = serde_json::to_string(&descriptor).unwrap();
+                let (url, requests) = mock_responses(vec![
+                    format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
+                    format!("HTTP/1.1 201 Created\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()),
+                ]).await;
+                let keys = Keys::generate();
+                let client = BlossomClient::new(url);
+                let payment = BlossomPaymentProof {
+                    method: "cashu".to_owned(),
+                    proof: "cashuBproof".to_owned(),
+                };
+                let options = Some(legacy_test_options());
+                let result = if mirror {
+                    client
+                        .mirror_blob(&descriptor, options, Some(&keys), Some(&payment))
+                        .await
+                } else {
+                    client
+                        .upload_blob_with_payment(
+                            b"blob".to_vec(),
+                            None,
+                            options,
+                            Some(&keys),
+                            Some(&payment),
+                        )
+                        .await
+                }
+                .unwrap();
+                assert_eq!(result, descriptor);
+                let requests = requests.await.unwrap();
+                assert_eq!(requests.len(), 2);
+                let initial = URL_SAFE_NO_PAD
+                    .decode(authorization_value(&requests[0]))
+                    .unwrap();
+                let legacy = STANDARD.decode(authorization_value(&requests[1])).unwrap();
+                assert_eq!(initial, legacy);
+                let event = Event::from_json(initial).unwrap();
+                event.verify().unwrap();
+                for request in &requests {
+                    assert!(
+                        request
+                            .to_ascii_lowercase()
+                            .contains("x-cashu: cashubproof")
+                    );
+                }
+                assert_eq!(
+                    requests[0].split_once("\r\n\r\n").unwrap().1,
+                    requests[1].split_once("\r\n\r\n").unwrap().1
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn legacy_encoding_retry_is_bounded_and_only_for_signed_rejections() {
+        for signed in [false, true] {
+            for status in [
+                "400 Bad Request",
+                "401 Unauthorized",
+                "404 Not Found",
+                "402 Payment Required",
+                "403 Forbidden",
+                "500 Internal Server Error",
+            ] {
+                let response =
+                    format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                let should_retry = signed && matches!(&status[..3], "400" | "401" | "404");
+                let count = if should_retry { 2 } else { 1 };
+                let (url, requests) = mock_responses(vec![response; count]).await;
+                let keys = Keys::generate();
+                let error = BlossomClient::new(url)
+                    .upload_blob(
+                        b"blob".to_vec(),
+                        None,
+                        Some(legacy_test_options()),
+                        signed.then_some(&keys),
+                    )
+                    .await
+                    .unwrap_err();
+                // An unintended extra request encounters the closed listener;
+                // requiring the final HTTP response distinguishes that failure.
+                assert!(error.to_string().contains(status));
+                assert_eq!(requests.await.unwrap().len(), count);
+            }
+        }
+    }
+
+    #[test]
+    fn identical_authorization_encodings_do_not_need_a_retry() {
+        assert!(
+            BlossomClient::legacy_authorization(&HeaderValue::from_static("Nostr YWJj")).is_none()
+        );
     }
 
     #[tokio::test]

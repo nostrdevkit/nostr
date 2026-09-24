@@ -46,6 +46,7 @@
 
 ### Fixed
 
+- Retry rejected upload and mirror authorization once using legacy padded Base64, reusing the signed event.
 - Bound upload, mirror, and media descriptor responses to 64 KiB, including chunked bodies.
 - Validate upload and mirror descriptor hashes, sizes, and blob URLs while allowing existing blobs with different MIME metadata.
 - Encode BUD-11 authorization as unpadded Base64url and scope tokens to domain names.
