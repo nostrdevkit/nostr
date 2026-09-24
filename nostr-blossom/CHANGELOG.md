@@ -46,6 +46,7 @@
 
 ### Fixed
 
+- Validate upload and mirror descriptor hashes, sizes, and blob URLs while allowing existing blobs with different MIME metadata.
 - Encode BUD-11 authorization as unpadded Base64url and scope tokens to domain names.
 - Accept `201 Created` uploads and send `Content-Length` and `X-SHA-256` headers.
 - Build all endpoints at the server origin root and preserve `/list/<pubkey>` paths.

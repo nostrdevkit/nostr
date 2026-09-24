@@ -128,13 +128,9 @@ impl BlossomClient {
 
         let response: Response = request.send().await?;
 
-        match response.status() {
-            StatusCode::OK | StatusCode::CREATED => {
-                let descriptor: BlobDescriptor = response.json().await?;
-                Ok(descriptor)
-            }
-            _ => Err(Error::response("Failed to upload blob", response)),
-        }
+        let descriptor = Self::descriptor_response("Failed to upload blob", response).await?;
+        Self::validate_stored_descriptor(&descriptor, hash, data_len as u64)?;
+        Ok(descriptor)
     }
 
     /// Checks whether the server would accept a blob upload without sending its body.
@@ -536,7 +532,9 @@ impl BlossomClient {
             .json(&MirrorRequest { url: &blob.url })
             .send()
             .await?;
-        Self::descriptor_response("Failed to mirror blob", response).await
+        let descriptor = Self::descriptor_response("Failed to mirror blob", response).await?;
+        Self::validate_stored_descriptor(&descriptor, blob.sha256, blob.size)?;
+        Ok(descriptor)
     }
 
     /// Uploads to the first BUD-03 server and mirrors to every remaining server.
@@ -796,6 +794,40 @@ impl BlossomClient {
             )?;
             headers.insert(name, HeaderValue::from_str(&payment.proof)?);
         }
+        Ok(())
+    }
+
+    fn validate_stored_descriptor(
+        descriptor: &BlobDescriptor,
+        hash: Sha256Hash,
+        size: u64,
+    ) -> Result<(), Error> {
+        if descriptor.sha256 != hash || descriptor.size != size {
+            return Err(Error::with_static_message(
+                ErrorKind::Invalid,
+                "Blob descriptor hash or size does not match the stored bytes",
+            ));
+        }
+
+        let url = &descriptor.url;
+        let hash = hash.to_string();
+        let filename = url.path_segments().and_then(Iterator::last);
+        if !matches!(url.scheme(), "http" | "https")
+            || url.host_str().is_none()
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.query().is_some()
+            || url.fragment().is_some()
+            || filename.and_then(|name| name.split('.').next()) != Some(hash.as_str())
+        {
+            return Err(Error::with_static_message(
+                ErrorKind::Invalid,
+                "Blob descriptor URL must identify the stored hash at a public HTTP(S) URL",
+            ));
+        }
+
+        // MIME is representation metadata: identical bytes may already be stored
+        // with another type. Media optimization deliberately uses a separate path.
         Ok(())
     }
 
@@ -1085,6 +1117,124 @@ mod tests {
         assert!(request_lowercase.contains("x-content-length: 4"));
         assert!(request_lowercase.contains("x-cashu: cashubproof"));
         assert!(request.contains(&format!(r#"{{"url":"https://origin.example/{hash}.bin"}}"#)));
+    }
+
+    fn stored_descriptor() -> BlobDescriptor {
+        let hash = Sha256Hash::hash(b"blob");
+        BlobDescriptor {
+            url: Url::parse(&format!("https://cdn.example/{hash}.bin")).unwrap(),
+            sha256: hash,
+            size: 4,
+            mime_type: "application/octet-stream".to_owned(),
+            uploaded: Timestamp::from_secs(1),
+            nip94: None,
+        }
+    }
+
+    #[test]
+    fn validates_stored_descriptor_identity() {
+        let original = stored_descriptor();
+        let hash = original.sha256;
+        for url in [
+            format!("https://cdn.example/{hash}"),
+            format!("http://cdn.example/files/{hash}.tar.gz"),
+        ] {
+            let mut descriptor = original.clone();
+            descriptor.url = Url::parse(&url).unwrap();
+            BlossomClient::validate_stored_descriptor(&descriptor, hash, 4).unwrap();
+        }
+        for url in [
+            format!("ftp://cdn.example/{hash}"),
+            format!("https://user:password@cdn.example/{hash}"),
+            format!("https://cdn.example/{hash}?token=secret"),
+            format!("https://cdn.example/{hash}#fragment"),
+            format!("https://cdn.example/{hash}/"),
+            "https://cdn.example/wrong.bin".to_owned(),
+        ] {
+            let mut descriptor = original.clone();
+            descriptor.url = Url::parse(&url).unwrap();
+            assert_eq!(
+                BlossomClient::validate_stored_descriptor(&descriptor, hash, 4)
+                    .unwrap_err()
+                    .kind(),
+                ErrorKind::Invalid,
+                "{url}"
+            );
+        }
+        assert!(BlossomClient::validate_stored_descriptor(&original, hash, 5).is_err());
+        assert!(
+            BlossomClient::validate_stored_descriptor(&original, Sha256Hash::hash(b"other"), 4)
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn upload_and_mirror_validate_response_identity_without_comparing_mime() {
+        for status in ["200 OK", "201 Created"] {
+            for mismatch in ["none", "hash", "size", "url"] {
+                for mirror in [false, true] {
+                    let original = stored_descriptor();
+                    let mut descriptor = original.clone();
+                    descriptor.mime_type = "text/plain".to_owned();
+                    match mismatch {
+                        "hash" => descriptor.sha256 = Sha256Hash::hash(b"other"),
+                        "size" => descriptor.size += 1,
+                        "url" => descriptor.url = Url::parse("https://cdn.example/wrong").unwrap(),
+                        _ => (),
+                    }
+                    let body = serde_json::to_string(&descriptor).unwrap();
+                    let response = format!(
+                        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let (base_url, request) = mock_server(response).await;
+                    let client = BlossomClient::new(base_url);
+                    let result = if mirror {
+                        client
+                            .mirror_blob(&original, None, None::<&Keys>, None)
+                            .await
+                    } else {
+                        client
+                            .upload_blob(
+                                b"blob".to_vec(),
+                                Some(original.mime_type),
+                                None,
+                                None::<&Keys>,
+                            )
+                            .await
+                    };
+                    if mismatch == "none" {
+                        assert_eq!(result.unwrap(), descriptor);
+                    } else {
+                        assert_eq!(result.unwrap_err().kind(), ErrorKind::Invalid);
+                    }
+                    request.await.unwrap();
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn media_optimization_can_change_hash_and_size() {
+        let descriptor = stored_descriptor();
+        let body = serde_json::to_string(&descriptor).unwrap();
+        let response = format!(
+            "HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let (base_url, request) = mock_server(response).await;
+        let result = BlossomClient::new(base_url)
+            .upload_media(
+                b"unoptimized media".to_vec(),
+                None,
+                None,
+                None::<&Keys>,
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(result, descriptor);
+        request.await.unwrap();
     }
 
     #[tokio::test]
