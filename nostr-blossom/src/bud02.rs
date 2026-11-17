@@ -1,6 +1,6 @@
 //! Implements data structures specific to BUD-02
 
-use nostr::event::Tag;
+use nostr::event::Tags;
 use nostr::prelude::Sha256Hash;
 use nostr::types::{Timestamp, Url};
 use serde::{Deserialize, Serialize};
@@ -21,7 +21,7 @@ pub struct BlobDescriptor {
     pub uploaded: Timestamp,
     /// Optional NIP-94 file metadata tags returned according to BUD-08.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub nip94: Option<Vec<Tag>>,
+    pub nip94: Option<Tags>,
 }
 
 #[cfg(test)]
