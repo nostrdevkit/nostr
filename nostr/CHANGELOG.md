@@ -27,6 +27,12 @@
 
 -->
 
+## Unreleased
+
+### Performance
+
+- Optimize `Filter::match_event`
+
 ## v0.45.10 - 2026/12/04
 
 ### Fixed
