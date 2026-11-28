@@ -19,5 +19,7 @@ pub mod bud02;
 pub mod bud03;
 pub mod bud10;
 pub mod client;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod download;
 pub mod error;
 pub mod prelude;

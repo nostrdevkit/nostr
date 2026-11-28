@@ -18,6 +18,10 @@ opaquerr::define_kind! {
         Malformed => "input is malformed",
         /// Input is well-formed, but violates a protocol/library invariant.
         Invalid => "input violates a protocol/library invariant",
+        /// A configured transfer limit was exceeded.
+        TransferLimit => "transfer limit exceeded",
+        /// The blob did not match its expected size or hash.
+        Integrity => "blob integrity check failed",
         /// Anything not covered by the stable categories above.
         Other => "other error",
     }

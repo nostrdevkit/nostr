@@ -14,10 +14,14 @@ use reqwest::header::{AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, HeaderMap, He
 use reqwest::redirect::Policy;
 use reqwest::{Response, StatusCode};
 use serde::Serialize;
+#[cfg(not(target_arch = "wasm32"))]
+use tokio::io::AsyncWrite;
 
 use crate::bud01::{BlossomAuthorization, BlossomAuthorizationScope, BlossomAuthorizationVerb};
 use crate::bud02::BlobDescriptor;
 use crate::bud10::BlossomUri;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::download::{DownloadOptions, DownloadedBlob};
 use crate::error::{Error, ErrorKind};
 
 /// A client for interacting with a Blossom server
@@ -281,7 +285,6 @@ impl BlossomClient {
     {
         let url: Url = self.base_url.join(sha256.to_string().as_str())?;
 
-        let mut request = self.client.get(url);
         let mut headers = HeaderMap::new();
 
         let verify_hash = range.is_none();
@@ -303,24 +306,110 @@ impl BlossomClient {
             headers.insert(AUTHORIZATION, auth_header);
         }
 
-        request = request.headers(headers.clone());
+        #[cfg(not(target_arch = "wasm32"))]
+        let response = self
+            .get_response(url, headers, Some(sha256), 10, |_| true, payment)
+            .await?;
+        #[cfg(target_arch = "wasm32")]
+        let response = self.client.get(url).headers(headers).send().await?;
 
-        #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
-        let mut response: Response = request.send().await?;
+        match response.status() {
+            StatusCode::OK | StatusCode::PARTIAL_CONTENT => {
+                let data = response.bytes().await?.to_vec();
+                if verify_hash && Sha256Hash::hash(&data) != sha256 {
+                    return Err(Error::with_static_message(
+                        ErrorKind::Invalid,
+                        "Downloaded blob does not match requested SHA256",
+                    ));
+                }
+                Ok(data)
+            }
+            _ => Err(Error::response("Failed to get blob", response)),
+        }
+    }
+
+    /// Streams a complete blob to a writer while enforcing the byte limit and verifying
+    /// any supplied hash or size.
+    ///
+    /// The admission check runs before the initial request and each redirect. Redirects
+    /// require a known hash. This method performs an unauthenticated download.
+    /// Discard partially written output if the operation fails or is cancelled.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn download_to<W>(
+        &self,
+        url: Url,
+        writer: W,
+        options: DownloadOptions,
+        admit: impl Fn(&Url) -> bool,
+    ) -> Result<DownloadedBlob, Error>
+    where
+        W: AsyncWrite + Unpin,
+    {
+        if options
+            .expected_size
+            .is_some_and(|size| size > options.max_bytes)
+        {
+            return Err(crate::download::limit_error());
+        }
+
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            reqwest::header::ACCEPT_ENCODING,
+            HeaderValue::from_static("identity"),
+        );
+        let response = self
+            .get_response(
+                url,
+                headers,
+                options.expected_hash,
+                options.max_redirects,
+                admit,
+                None,
+            )
+            .await?;
+        crate::download::write_blob(response, writer, options).await
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn get_response(
+        &self,
+        url: Url,
+        mut headers: HeaderMap,
+        hash: Option<Sha256Hash>,
+        max_redirects: usize,
+        admit: impl Fn(&Url) -> bool,
+        payment: Option<&BlossomPaymentProof>,
+    ) -> Result<Response, Error> {
+        if !admit(&url) {
+            return Err(Error::with_static_message(
+                ErrorKind::Invalid,
+                "Blob URL rejected",
+            ));
+        }
+        let mut response = self
+            .client
+            .get(url.clone())
+            .headers(headers.clone())
+            .send()
+            .await?;
 
         // The trusted origin is the one the request was originally addressed
         // to. Sensitive headers are only ever sent to this origin: as soon as
         // a redirect leaves it (or downgrades to plain HTTP), they are
         // permanently dropped for all the following hops.
-        #[cfg(not(target_arch = "wasm32"))]
-        let mut trusted_origin: Option<Origin> = Some(self.base_url.origin());
+        let mut trusted_origin: Option<Origin> = Some(url.origin());
 
-        #[cfg(not(target_arch = "wasm32"))]
-        for _ in 0..10 {
+        for _ in 0..max_redirects {
             if !response.status().is_redirection() {
                 break;
             }
 
+            let sha256 = hash.ok_or_else(|| {
+                Error::with_static_message(
+                    ErrorKind::Invalid,
+                    "Blob redirect requires a known SHA256",
+                )
+            })?;
             let location = response.headers().get(LOCATION).ok_or_else(|| {
                 Error::with_static_message(
                     ErrorKind::Invalid,
@@ -348,6 +437,13 @@ impl BlossomClient {
                 trusted_origin = None;
             }
 
+            if !admit(&next_url) {
+                return Err(Error::with_static_message(
+                    ErrorKind::Invalid,
+                    "Blob URL rejected",
+                ));
+            }
+
             response = self
                 .client
                 .get(next_url)
@@ -363,19 +459,7 @@ impl BlossomClient {
             ));
         }
 
-        match response.status() {
-            StatusCode::OK | StatusCode::PARTIAL_CONTENT => {
-                let data = response.bytes().await?.to_vec();
-                if verify_hash && Sha256Hash::hash(&data) != sha256 {
-                    return Err(Error::with_static_message(
-                        ErrorKind::Invalid,
-                        "Downloaded blob does not match requested SHA256",
-                    ));
-                }
-                Ok(data)
-            }
-            _ => Err(Error::response("Failed to get blob", response)),
-        }
+        Ok(response)
     }
 
     /// Checks if a blob exists on the Blossom server.
@@ -1104,6 +1188,82 @@ mod tests {
                 .unwrap_err();
 
         assert_eq!(error.kind(), ErrorKind::Invalid);
+    }
+
+    #[tokio::test]
+    async fn streams_and_verifies_blob() {
+        let hash = Sha256Hash::hash(b"blob");
+        let (server, request) =
+            mock_server("HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nblob").await;
+        let mut output = Vec::new();
+        let options = DownloadOptions {
+            max_bytes: 4,
+            expected_size: Some(4),
+            expected_hash: Some(hash),
+            max_redirects: 0,
+        };
+
+        let result = BlossomClient::new(server.clone())
+            .download_to(server, &mut output, options, |_| true)
+            .await
+            .unwrap();
+
+        assert_eq!(output, b"blob");
+        assert_eq!(result.sha256, hash);
+        assert_eq!(result.size, 4);
+        request.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn rejects_oversized_chunked_blob() {
+        let (server, request) = mock_server(
+            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nblob\r\n0\r\n\r\n",
+        )
+        .await;
+        let options = DownloadOptions {
+            max_bytes: 3,
+            expected_size: None,
+            expected_hash: None,
+            max_redirects: 0,
+        };
+        let mut output = Vec::new();
+
+        let error = BlossomClient::new(server.clone())
+            .download_to(server, &mut output, options, |_| true)
+            .await
+            .unwrap_err();
+
+        assert_eq!(error.kind(), ErrorKind::TransferLimit);
+        assert!(output.len() <= 3);
+        request.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn checks_redirect_admission_before_contacting_the_target() {
+        let hash = Sha256Hash::hash(b"blob");
+        let (server, request) = mock_server(concat!(
+            "HTTP/1.1 302 Found\r\nLocation: /",
+            "fa2c8cc4f28176bbeed4b736df569a34c79cd3723e9ec42f9674b4d46ac6b8b8",
+            "\r\nContent-Length: 0\r\n\r\n",
+        ))
+        .await;
+        let options = DownloadOptions {
+            max_bytes: 4,
+            expected_size: None,
+            expected_hash: Some(hash),
+            max_redirects: 1,
+        };
+        let mut output = Vec::new();
+        let admitted = server.clone();
+
+        let error = BlossomClient::new(server.clone())
+            .download_to(server, &mut output, options, |url| *url == admitted)
+            .await
+            .unwrap_err();
+
+        assert!(error.to_string().contains("Blob URL rejected"));
+        assert!(output.is_empty());
+        request.await.unwrap();
     }
 
     #[tokio::test]
