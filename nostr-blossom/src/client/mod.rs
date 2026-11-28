@@ -20,6 +20,8 @@ mod builder;
 pub use self::builder::*;
 use crate::bud01::{BlossomAuthorization, BlossomAuthorizationScope, BlossomAuthorizationVerb};
 use crate::bud02::BlobDescriptor;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::bud03::extract_sha256;
 use crate::bud10::BlossomUri;
 use crate::error::{Error, ErrorKind};
 
@@ -342,10 +344,10 @@ impl BlossomClient {
                 )
             })?;
             let next_url = response.url().join(location.to_str()?)?;
-            if !next_url.as_str().contains(&sha256.to_string()) {
+            if extract_sha256(next_url.path()) != Some(sha256) {
                 return Err(Error::with_static_message(
                     ErrorKind::Invalid,
-                    "Redirect URL does not contain SHA256",
+                    "Redirect path does not preserve blob SHA256",
                 ));
             }
 
@@ -946,7 +948,8 @@ mod tests {
 
     use super::*;
 
-    async fn mock_server(response: &'static str) -> (Url, JoinHandle<String>) {
+    async fn mock_server(response: impl Into<String>) -> (Url, JoinHandle<String>) {
+        let response = response.into();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let handle = tokio::spawn(async move {
@@ -989,6 +992,54 @@ mod tests {
             Url::parse(&format!("http://{address}/ignored/path")).unwrap(),
             handle,
         )
+    }
+
+    #[tokio::test]
+    async fn follows_redirect_when_path_preserves_hash() {
+        let hash = Sha256Hash::hash(b"blob");
+        let (cdn, cdn_request) =
+            mock_server("HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nblob").await;
+        let target = cdn.join(&format!("/cdn/{hash}.bin")).unwrap();
+        let (server, request) = mock_server(format!(
+            "HTTP/1.1 302 Found\r\nLocation: {target}\r\nContent-Length: 0\r\n\r\n"
+        ))
+        .await;
+
+        let bytes = BlossomClient::new(server)
+            .get_blob(hash, None, None, None::<&Keys>)
+            .await
+            .unwrap();
+
+        assert_eq!(bytes, b"blob");
+        assert!(
+            cdn_request
+                .await
+                .unwrap()
+                .starts_with(&format!("GET /cdn/{hash}.bin "))
+        );
+        request.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn rejects_redirect_when_hash_only_appears_in_query() {
+        let hash = Sha256Hash::hash(b"blob");
+        let target = format!("/other-blob?requested={hash}");
+        let (server, request) = mock_server(format!(
+            "HTTP/1.1 302 Found\r\nLocation: {target}\r\nContent-Length: 0\r\n\r\n"
+        ))
+        .await;
+
+        let error = BlossomClient::new(server)
+            .get_blob(hash, None, None, None::<&Keys>)
+            .await
+            .unwrap_err();
+
+        assert!(
+            error
+                .to_string()
+                .contains("Redirect path does not preserve blob SHA256")
+        );
+        request.await.unwrap();
     }
 
     #[tokio::test]

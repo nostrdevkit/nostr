@@ -50,6 +50,7 @@
 - Accept `201 Created` uploads and send `Content-Length` and `X-SHA-256` headers.
 - Build all endpoints at the server origin root and preserve `/list/<pubkey>` paths.
 - Validate redirect targets and downloaded blob hashes.
+- Require blob redirects to preserve the SHA-256 in the destination path.
 
 ## v0.45.2 - 2026/11/28
 
