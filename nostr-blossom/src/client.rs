@@ -83,16 +83,8 @@ impl BlossomClient {
         let hash: Sha256Hash = Sha256Hash::hash(&data);
         let file_hashes: Vec<Sha256Hash> = vec![hash];
 
-        let data_len = data.len();
+        let mut headers = Self::upload_headers(hash, data.len() as u64, content_type.as_deref())?;
         let mut request = self.client.put(url).body(data);
-        let mut headers = HeaderMap::new();
-
-        headers.insert(CONTENT_LENGTH, HeaderValue::from(data_len));
-        headers.insert("X-SHA-256", HeaderValue::from_str(&hash.to_string())?);
-
-        if let Some(ct) = content_type {
-            headers.insert(CONTENT_TYPE, HeaderValue::from_str(&ct)?);
-        }
         Self::add_payment_header(&mut headers, payment)?;
 
         if let Some(signer) = signer {
@@ -119,6 +111,91 @@ impl BlossomClient {
             }
             _ => Err(Error::response("Failed to upload blob", response)),
         }
+    }
+
+    /// Hashes and streams a seekable source from offset zero. Keep the source unchanged
+    /// while this method is running.
+    ///
+    /// The client uses BUD-13 when the server advertises support and BUD-02 otherwise.
+    /// The callback runs once just before issuing the PUT. If the future is dropped after
+    /// that point, the caller must treat remote storage as uncertain.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn upload_seekable<T, R>(
+        &self,
+        mut reader: R,
+        options: crate::upload::UploadOptions,
+        signer: Option<&T>,
+        on_dispatch: impl FnOnce() -> Result<(), Error>,
+    ) -> Result<BlobDescriptor, Error>
+    where
+        T: AsyncGetPublicKey + AsyncSignEvent,
+        R: tokio::io::AsyncRead + tokio::io::AsyncSeek + Send + Unpin + 'static,
+    {
+        use tokio::io::AsyncReadExt;
+        use tokio_util::io::ReaderStream;
+
+        let (hash, size) = crate::upload::hash_source(&mut reader, options.max_bytes).await?;
+        let direct = self.base_url.join(&hash.to_string())?;
+        let url = if crate::upload::supports_direct_upload(&self.client, direct.clone()).await {
+            direct
+        } else {
+            self.base_url.join("upload")?
+        };
+
+        let mut headers = Self::upload_headers(hash, size, options.content_type.as_deref())?;
+        Self::add_payment_header(&mut headers, options.payment.as_ref())?;
+        if let Some(signer) = signer {
+            let scope = match self.base_url.domain() {
+                Some(domain) => BlossomAuthorizationScope::ServerDomainsAndBlobSha256Hashes {
+                    domains: vec![domain.trim_end_matches('.').to_owned()],
+                    hashes: vec![hash],
+                },
+                None => BlossomAuthorizationScope::BlobSha256Hashes(vec![hash]),
+            };
+            let default = self.default_auth(
+                BlossomAuthorizationVerb::Upload,
+                "Blossom upload authorization",
+                scope,
+            );
+            let authorization = options
+                .authorization
+                .map(|options| Self::update_authorization_fixture(&default, options))
+                .unwrap_or(default);
+            if authorization.expiration <= Timestamp::now() {
+                return Err(Error::with_static_message(
+                    ErrorKind::Invalid,
+                    "Upload authorization expired",
+                ));
+            }
+            headers.insert(
+                AUTHORIZATION,
+                Self::build_auth_header(signer, authorization).await?,
+            );
+        }
+
+        let body = reqwest::Body::wrap_stream(ReaderStream::new(reader.take(size)));
+        let request = self.client.put(url).headers(headers).body(body).build()?;
+        on_dispatch()?;
+        let response = self
+            .client
+            .execute(request)
+            .await
+            .map_err(|error| Error::new(ErrorKind::UploadUncertain, error))?;
+        crate::upload::verify_response(response, hash, size).await
+    }
+
+    fn upload_headers(
+        hash: Sha256Hash,
+        size: u64,
+        content_type: Option<&str>,
+    ) -> Result<HeaderMap, Error> {
+        let mut headers = HeaderMap::new();
+        headers.insert(CONTENT_LENGTH, HeaderValue::from(size));
+        headers.insert("X-SHA-256", HeaderValue::from_str(&hash.to_string())?);
+        if let Some(content_type) = content_type {
+            headers.insert(CONTENT_TYPE, HeaderValue::from_str(content_type)?);
+        }
+        Ok(headers)
     }
 
     /// Checks whether the server would accept a blob upload without sending its body.

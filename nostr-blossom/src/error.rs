@@ -12,6 +12,10 @@ opaquerr::define_kind! {
     pub ErrorKind {
         /// Nostr protocol error.
         Protocol => "nostr protocol error",
+        /// The server explicitly rejected a streaming upload.
+        UploadRejected => "upload rejected",
+        /// The server may have stored the blob, but this could not be confirmed.
+        UploadUncertain => "upload outcome is uncertain",
         /// HTTP error
         Http => "HTTP error",
         /// Input is not well-formed and cannot be parsed.
