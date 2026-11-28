@@ -21,3 +21,5 @@ pub mod bud10;
 pub mod client;
 pub mod error;
 pub mod prelude;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod upload;
