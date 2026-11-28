@@ -415,7 +415,11 @@ impl InnerLocalRelay {
                                 Message::Frame(..) => {}
                             }
                         }
-                        Some(Err(e)) => tracing::error!("Can't handle websocket msg: {e}"),
+                        // A client that disconnects without a close frame ends up here.
+                        Some(Err(e)) => {
+                            tracing::debug!("WebSocket connection with {addr} failed: {e}");
+                            break;
+                        }
                         None => break,
                     }
                 }
