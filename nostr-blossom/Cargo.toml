@@ -19,6 +19,9 @@ opaquerr = { workspace = true, features = ["alloc"] }
 reqwest = { workspace = true, default-features = false, features = ["http2", "json", "rustls-tls"] }
 serde = { workspace = true, features = ["derive"] }
 
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tokio = { workspace = true, features = ["io-util"] }
+
 [dev-dependencies]
 clap = { version = "4.6", features = ["derive"] }
 nostr = { workspace = true, features = ["std", "os-rng"] }
