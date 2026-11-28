@@ -38,7 +38,9 @@ impl BlossomClient {
     /// Creates a client with custom HTTP settings for requests to the configured server.
     ///
     /// On native targets the Blossom client manages redirects, so it overrides the builder's
-    /// redirect policy. URI resolution uses a separate HTTP client.
+    /// redirect policy. Use the per-operation authorization and payment options for
+    /// credentials. The builder's default headers also apply to redirected requests.
+    /// URI resolution uses a separate HTTP client.
     pub fn with_http_builder(
         mut base_url: Url,
         builder: reqwest::ClientBuilder,
