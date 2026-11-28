@@ -31,22 +31,27 @@ pub struct BlossomClient {
 
 impl BlossomClient {
     /// Creates a new `BlossomClient` with the given base URL.
-    pub fn new(mut base_url: Url) -> Self {
+    pub fn new(base_url: Url) -> Self {
+        Self::with_http_builder(base_url, reqwest::Client::builder()).unwrap()
+    }
+
+    /// Creates a client with custom HTTP settings for requests to the configured server.
+    ///
+    /// On native targets the Blossom client manages redirects, so it overrides the builder's
+    /// redirect policy. URI resolution uses a separate HTTP client.
+    pub fn with_http_builder(
+        mut base_url: Url,
+        builder: reqwest::ClientBuilder,
+    ) -> Result<Self, Error> {
         base_url.set_path("/");
         base_url.set_query(None);
         base_url.set_fragment(None);
-        Self {
-            base_url,
-            client: Self::build_client().unwrap(),
-        }
-    }
-
-    /// Builds the reqwest client
-    fn build_client() -> reqwest::Result<reqwest::Client> {
-        let builder = reqwest::Client::builder();
         #[cfg(not(target_arch = "wasm32"))]
         let builder = builder.redirect(Policy::none());
-        builder.build()
+        Ok(Self {
+            base_url,
+            client: builder.build()?,
+        })
     }
 
     /// Uploads a blob to the Blossom server.
@@ -1081,6 +1086,27 @@ mod tests {
             "GET /list/{}?cursor={cursor}&limit=25 HTTP/1.1",
             keys.public_key().to_hex()
         )));
+    }
+
+    #[tokio::test]
+    async fn uses_http_builder_settings() {
+        let (base_url, request) =
+            mock_server("HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nblob").await;
+        let builder = reqwest::Client::builder().user_agent("blossom-custom-client");
+        let client = BlossomClient::with_http_builder(base_url, builder).unwrap();
+
+        let data = client
+            .get_blob(Sha256Hash::hash(b"blob"), None, None, None::<&Keys>)
+            .await
+            .unwrap();
+
+        assert_eq!(data, b"blob");
+        assert!(
+            request
+                .await
+                .unwrap()
+                .contains("user-agent: blossom-custom-client")
+        );
     }
 
     #[tokio::test]

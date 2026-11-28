@@ -39,6 +39,7 @@
 - Add BUD-03 server-list discovery, URL hash recovery, and ordered upload-and-mirror workflows.
 - Add BUD-04 mirroring and BUD-05 media optimization with BUD-06 preflights.
 - Add generic BUD-07 payment challenge and proof support.
+- Allow callers to configure the HTTP client for server requests.
 - Deserialize BUD-08 NIP-94 metadata tags from blob descriptors.
 - Add BUD-09 blob reporting and BUD-10 Blossom URI parsing, formatting, and resolution.
 - Add BUD-12 cursor-based list pagination.
