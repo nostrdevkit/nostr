@@ -104,7 +104,6 @@ async fn receive_count_reply(
 
 #[cfg(test)]
 mod tests {
-    use std::net::SocketAddr;
     use std::pin::Pin;
 
     use nostr::message::MachineReadablePrefix;
@@ -122,7 +121,7 @@ mod tests {
         fn admit_query<'a>(
             &'a self,
             _query: &'a mut Filter,
-            _addr: &'a SocketAddr,
+            _ctx: PolicyContext<'a>,
         ) -> Pin<Box<dyn Future<Output = QueryPolicyResult> + Send + 'a>> {
             Box::pin(async {
                 QueryPolicyResult::reject(MachineReadablePrefix::Blocked, "count rejected")
@@ -137,7 +136,7 @@ mod tests {
         fn admit_query<'a>(
             &'a self,
             _query: &'a mut Filter,
-            _addr: &'a SocketAddr,
+            _ctx: PolicyContext<'a>,
         ) -> Pin<Box<dyn Future<Output = QueryPolicyResult> + Send + 'a>> {
             Box::pin(std::future::pending())
         }

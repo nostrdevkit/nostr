@@ -157,13 +157,36 @@ impl QueryPolicyResult {
     }
 }
 
+/// A policy context
+#[derive(Debug, Clone, Copy)]
+pub struct PolicyContext<'a> {
+    pub(crate) addr: &'a SocketAddr,
+    pub(crate) authenticated_public_key: Option<&'a PublicKey>,
+}
+
+impl<'a> PolicyContext<'a> {
+    /// Gets the peer address
+    #[inline]
+    pub fn addr(&self) -> &'a SocketAddr {
+        self.addr
+    }
+
+    /// Gets the authenticated (NIP-42) public key
+    ///
+    /// Returns `None` if it's not authenticated.
+    #[inline]
+    pub fn authenticated_public_key(&self) -> Option<&'a PublicKey> {
+        self.authenticated_public_key
+    }
+}
+
 /// Custom policy for accepting events into the relay database
 pub trait WritePolicy: fmt::Debug + Send + Sync {
     /// Check if the policy should accept an event
     fn admit_event<'a>(
         &'a self,
         event: &'a Event,
-        addr: &'a SocketAddr,
+        ctx: PolicyContext<'a>,
     ) -> Pin<Box<dyn Future<Output = WritePolicyResult> + Send + 'a>>;
 }
 
@@ -173,7 +196,7 @@ pub trait QueryPolicy: fmt::Debug + Send + Sync {
     fn admit_query<'a>(
         &'a self,
         query: &'a mut Filter,
-        addr: &'a SocketAddr,
+        ctx: PolicyContext<'a>,
     ) -> Pin<Box<dyn Future<Output = QueryPolicyResult> + Send + 'a>>;
 }
 

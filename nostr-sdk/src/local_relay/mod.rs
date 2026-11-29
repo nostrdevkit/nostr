@@ -17,7 +17,6 @@ mod tests {
     use std::borrow::Cow;
     use std::collections::BTreeSet;
     use std::future::Future;
-    use std::net::SocketAddr;
     use std::pin::Pin;
     use std::time::Duration;
 
@@ -48,7 +47,7 @@ mod tests {
         fn admit_query<'a>(
             &'a self,
             _query: &'a mut Filter,
-            _addr: &'a SocketAddr,
+            _ctx: PolicyContext<'a>,
         ) -> Pin<Box<dyn Future<Output = QueryPolicyResult> + Send + 'a>> {
             Box::pin(async {
                 QueryPolicyResult::reject(MachineReadablePrefix::Blocked, "query rejected")
@@ -63,7 +62,7 @@ mod tests {
         fn admit_query<'a>(
             &'a self,
             query: &'a mut Filter,
-            _addr: &'a SocketAddr,
+            _ctx: PolicyContext<'a>,
         ) -> Pin<Box<dyn Future<Output = QueryPolicyResult> + Send + 'a>> {
             Box::pin(async move {
                 *query = query.clone().hashtag(UPDATE_TAG);
@@ -79,7 +78,7 @@ mod tests {
         fn admit_event<'a>(
             &'a self,
             _event: &'a Event,
-            _addr: &'a SocketAddr,
+            _ctx: PolicyContext<'a>,
         ) -> Pin<Box<dyn Future<Output = WritePolicyResult> + Send + 'a>> {
             Box::pin(async move {
                 WritePolicyResult::reject(
@@ -94,7 +93,7 @@ mod tests {
         fn admit_query<'a>(
             &'a self,
             _query: &'a mut Filter,
-            _addr: &'a SocketAddr,
+            _ctx: PolicyContext<'a>,
         ) -> Pin<Box<dyn Future<Output = QueryPolicyResult> + Send + 'a>> {
             Box::pin(async move {
                 QueryPolicyResult::reject(

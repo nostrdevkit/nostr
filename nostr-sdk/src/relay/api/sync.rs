@@ -736,7 +736,9 @@ mod tests {
 
     use super::*;
     use crate::error::{Error, ErrorKind};
-    use crate::local_relay::{LocalRelay, MockRelay, QueryPolicy, QueryPolicyResult};
+    use crate::local_relay::{
+        LocalRelay, MockRelay, PolicyContext, QueryPolicy, QueryPolicyResult,
+    };
     use crate::relay::{RelayCapabilities, SyncDirection, SyncOptions};
     use crate::transport::websocket::{
         DefaultWebsocketTransport, WebSocketSink, WebSocketStream, WebSocketTransport,
@@ -861,7 +863,7 @@ mod tests {
         fn admit_query<'a>(
             &'a self,
             query: &'a mut Filter,
-            _addr: &'a SocketAddr,
+            _ctx: PolicyContext<'a>,
         ) -> Pin<Box<dyn Future<Output = QueryPolicyResult> + Send + 'a>> {
             let reject: bool = if query.ids.is_some() {
                 let batch_index: usize = self.seen_batches.fetch_add(1, Ordering::SeqCst);
@@ -890,7 +892,7 @@ mod tests {
         fn admit_query<'a>(
             &'a self,
             query: &'a mut Filter,
-            _addr: &'a SocketAddr,
+            _ctx: PolicyContext<'a>,
         ) -> Pin<Box<dyn Future<Output = QueryPolicyResult> + Send + 'a>> {
             Box::pin(async move {
                 if query.ids.is_some() {

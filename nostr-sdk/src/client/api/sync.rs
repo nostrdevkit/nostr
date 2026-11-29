@@ -204,7 +204,6 @@ where
 #[cfg(test)]
 mod tests {
     use std::future::Future;
-    use std::net::SocketAddr;
     use std::pin::Pin;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
@@ -215,7 +214,7 @@ mod tests {
 
     use super::*;
     use crate::error::ErrorKind;
-    use crate::local_relay::{LocalRelay, QueryPolicy, QueryPolicyResult};
+    use crate::local_relay::{LocalRelay, PolicyContext, QueryPolicy, QueryPolicyResult};
 
     #[derive(Debug, Default)]
     struct RejectSecondDownload {
@@ -226,7 +225,7 @@ mod tests {
         fn admit_query<'a>(
             &'a self,
             query: &'a mut Filter,
-            _addr: &'a SocketAddr,
+            _ctx: PolicyContext<'a>,
         ) -> Pin<Box<dyn Future<Output = QueryPolicyResult> + Send + 'a>> {
             let reject: bool =
                 query.ids.is_some() && self.batches.fetch_add(1, Ordering::SeqCst) > 0;

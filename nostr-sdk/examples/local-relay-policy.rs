@@ -4,7 +4,6 @@
 
 use std::collections::HashSet;
 use std::future::Future;
-use std::net::SocketAddr;
 use std::pin::Pin;
 use std::time::Duration;
 
@@ -20,7 +19,7 @@ impl WritePolicy for AcceptKinds {
     fn admit_event<'a>(
         &'a self,
         event: &'a Event,
-        _addr: &'a SocketAddr,
+        _ctx: PolicyContext<'a>,
     ) -> Pin<Box<dyn Future<Output = WritePolicyResult> + Send + 'a>> {
         Box::pin(async move {
             if self.kinds.contains(&event.kind) {
@@ -43,7 +42,7 @@ impl QueryPolicy for RejectAuthorLimit {
     fn admit_query<'a>(
         &'a self,
         query: &'a mut Filter,
-        _addr: &'a SocketAddr,
+        _ctx: PolicyContext<'a>,
     ) -> Pin<Box<dyn Future<Output = QueryPolicyResult> + Send + 'a>> {
         Box::pin(async move {
             if query.authors.as_ref().map(|a| a.len()).unwrap_or(0) > self.limit {

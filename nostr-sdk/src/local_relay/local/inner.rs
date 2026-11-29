@@ -32,6 +32,7 @@ use super::session::{NegentropySubscription, Nip42Session, RateLimiterResponse, 
 use super::util;
 use crate::client::{Client, ClientNotification, Output, RelayUrlArg, SyncSummary};
 use crate::error::{Error, ErrorKind};
+use crate::local_relay::PolicyContext;
 use crate::relay::SyncOptions;
 
 type WsTx<S> = SplitSink<WebSocketStream<S>, Message>;
@@ -734,11 +735,16 @@ impl InnerLocalRelay {
 
                 // Check write policy
                 if let Some(policy) = self.write_policy.as_ref() {
+                    let ctx = PolicyContext {
+                        addr,
+                        authenticated_public_key: session.nip42.public_key.as_ref(),
+                    };
+
                     if let WritePolicyResult::Reject {
                         prefix,
                         message,
                         status,
-                    } = policy.admit_event(&event, addr).await
+                    } = policy.admit_event(&event, ctx).await
                     {
                         if let MachineReadablePrefix::AuthRequired = prefix {
                             generate_and_send_auth_challenge(ws_tx, &mut session.nip42).await?;
@@ -879,8 +885,13 @@ impl InnerLocalRelay {
 
                 let mut filter = filter.into_owned();
                 if let Some(policy) = self.query_policy.as_ref() {
+                    let ctx = PolicyContext {
+                        addr,
+                        authenticated_public_key: session.nip42.public_key.as_ref(),
+                    };
+
                     if let QueryPolicyResult::Reject { prefix, message } =
-                        policy.admit_query(&mut filter, addr).await
+                        policy.admit_query(&mut filter, ctx).await
                     {
                         if let MachineReadablePrefix::AuthRequired = prefix {
                             generate_and_send_auth_challenge(ws_tx, &mut session.nip42).await?;
@@ -1026,8 +1037,13 @@ impl InnerLocalRelay {
 
                 let mut filter = filter.into_owned();
                 if let Some(policy) = self.query_policy.as_ref() {
+                    let ctx = PolicyContext {
+                        addr,
+                        authenticated_public_key: session.nip42.public_key.as_ref(),
+                    };
+
                     if let QueryPolicyResult::Reject { prefix, message } =
-                        policy.admit_query(&mut filter, addr).await
+                        policy.admit_query(&mut filter, ctx).await
                     {
                         if let MachineReadablePrefix::AuthRequired = prefix {
                             generate_and_send_auth_challenge(ws_tx, &mut session.nip42).await?;
@@ -1303,9 +1319,14 @@ impl InnerLocalRelay {
 
         // Check query policy
         if let Some(policy) = self.query_policy.as_ref() {
+            let ctx = PolicyContext {
+                addr,
+                authenticated_public_key: session.nip42.public_key.as_ref(),
+            };
+
             for filter in filters.iter_mut() {
                 if let QueryPolicyResult::Reject { prefix, message } =
-                    policy.admit_query(filter, addr).await
+                    policy.admit_query(filter, ctx).await
                 {
                     if let MachineReadablePrefix::AuthRequired = prefix {
                         generate_and_send_auth_challenge(ws_tx, &mut session.nip42).await?;
@@ -1720,7 +1741,7 @@ mod tests {
         fn admit_query<'a>(
             &'a self,
             query: &'a mut Filter,
-            _addr: &'a SocketAddr,
+            _ctx: PolicyContext<'a>,
         ) -> Pin<Box<dyn Future<Output = QueryPolicyResult> + Send + 'a>> {
             Box::pin(async move {
                 if query.limit == Some(42) {
@@ -1924,7 +1945,7 @@ mod tests {
         fn admit_event<'a>(
             &'a self,
             _event: &'a Event,
-            _addr: &'a SocketAddr,
+            _ctx: PolicyContext<'a>,
         ) -> Pin<Box<dyn Future<Output = WritePolicyResult> + Send + 'a>> {
             Box::pin(async {
                 WritePolicyResult::reject(MachineReadablePrefix::Blocked, "write rejected")
@@ -1939,7 +1960,7 @@ mod tests {
         fn admit_query<'a>(
             &'a self,
             query: &'a mut Filter,
-            _addr: &'a SocketAddr,
+            _ctx: PolicyContext<'a>,
         ) -> Pin<Box<dyn Future<Output = QueryPolicyResult> + Send + 'a>> {
             Box::pin(async move {
                 *query = Filter::new().kind(Kind::GiftWrap);
