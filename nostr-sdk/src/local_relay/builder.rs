@@ -227,6 +227,9 @@ pub enum LocalRelayBuilderNip42Mode {
     /// Always require authentication
     #[default]
     Both,
+    /// Never require authentication: policies ask for it by rejecting with
+    /// [`MachineReadablePrefix::AuthRequired`]
+    OnDemand,
 }
 
 impl LocalRelayBuilderNip42Mode {
@@ -284,6 +287,19 @@ impl LocalRelayBuilderNip42 {
     pub fn read_and_write() -> Self {
         Self {
             mode: LocalRelayBuilderNip42Mode::Both,
+            relay_url: None,
+        }
+    }
+
+    /// Creates a new instance that never requires authentication by itself.
+    ///
+    /// AUTH events are still checked, against [`LocalRelayBuilderNip42::relay_url`] if set,
+    /// and policies can ask for authentication by rejecting with
+    /// [`MachineReadablePrefix::AuthRequired`].
+    #[inline]
+    pub fn on_demand() -> Self {
+        Self {
+            mode: LocalRelayBuilderNip42Mode::OnDemand,
             relay_url: None,
         }
     }
