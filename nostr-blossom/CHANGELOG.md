@@ -42,6 +42,7 @@
 - Deserialize BUD-08 NIP-94 metadata tags from blob descriptors.
 - Add BUD-09 blob reporting and BUD-10 Blossom URI parsing, formatting, and resolution.
 - Add BUD-12 cursor-based list pagination.
+- Add blossom client builder
 
 ### Fixed
 

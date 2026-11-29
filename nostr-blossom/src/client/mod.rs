@@ -12,9 +12,12 @@ use reqwest::header::LOCATION;
 use reqwest::header::{AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, HeaderMap, HeaderValue, RANGE};
 #[cfg(not(target_arch = "wasm32"))]
 use reqwest::redirect::Policy;
-use reqwest::{Response, StatusCode};
+use reqwest::{Client, ClientBuilder, Response, StatusCode};
 use serde::Serialize;
 
+mod builder;
+
+pub use self::builder::*;
 use crate::bud01::{BlossomAuthorization, BlossomAuthorizationScope, BlossomAuthorizationVerb};
 use crate::bud02::BlobDescriptor;
 use crate::bud10::BlossomUri;
@@ -26,27 +29,38 @@ use crate::error::{Error, ErrorKind};
 #[derive(Debug, Clone)]
 pub struct BlossomClient {
     base_url: Url,
-    client: reqwest::Client,
+    client: Client,
 }
 
 impl BlossomClient {
-    /// Creates a new `BlossomClient` with the given base URL.
-    pub fn new(mut base_url: Url) -> Self {
+    /// Creates a new [`BlossomClient`] with the given base URL.
+    ///
+    /// Use [`BlossomClient::builder`] for customizing the blossom client
+    #[inline]
+    pub fn new(base_url: Url) -> Self {
+        Self::builder(base_url).build().unwrap()
+    }
+
+    /// Creates a new client builder
+    #[inline]
+    pub fn builder(base_url: Url) -> BlossomClientBuilder {
+        BlossomClientBuilder::new(base_url)
+    }
+
+    fn from_builder(builder: BlossomClientBuilder) -> Result<Self, Error> {
+        let mut base_url: Url = builder.base_url;
         base_url.set_path("/");
         base_url.set_query(None);
         base_url.set_fragment(None);
-        Self {
-            base_url,
-            client: Self::build_client().unwrap(),
-        }
-    }
 
-    /// Builds the reqwest client
-    fn build_client() -> reqwest::Result<reqwest::Client> {
-        let builder = reqwest::Client::builder();
+        let builder: ClientBuilder = builder.http_client_builder.unwrap_or_default();
         #[cfg(not(target_arch = "wasm32"))]
-        let builder = builder.redirect(Policy::none());
-        builder.build()
+        let builder: ClientBuilder = builder.redirect(Policy::none());
+
+        Ok(Self {
+            base_url,
+            client: builder.build()?,
+        })
     }
 
     /// Uploads a blob to the Blossom server.
@@ -653,7 +667,7 @@ impl BlossomClient {
         author_servers: impl IntoIterator<Item = Url>,
         fallback_servers: impl IntoIterator<Item = Url>,
     ) -> Result<Vec<u8>, Error> {
-        let client = reqwest::Client::new();
+        let client = Client::new();
         for candidate in uri.candidate_urls(author_servers, fallback_servers) {
             let Ok(response) = client.get(candidate).send().await else {
                 continue;
@@ -988,7 +1002,7 @@ mod tests {
                 "HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
             )
-            .into_boxed_str(),
+                .into_boxed_str(),
         );
         let (base_url, request) = mock_server(response).await;
         let descriptor = BlobDescriptor {
