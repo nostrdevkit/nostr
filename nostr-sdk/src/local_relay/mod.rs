@@ -105,6 +105,13 @@ mod tests {
         }
     }
 
+    async fn next_relay_message(socket: &mut WebSocket) -> RelayMessage<'static> {
+        let Message::Text(text) = socket.next().await.unwrap().unwrap() else {
+            panic!("unexpected websocket message");
+        };
+        RelayMessage::from_json(text.as_bytes()).unwrap()
+    }
+
     #[tokio::test]
     async fn update_filter() {
         let relay = LocalRelay::builder()
@@ -1201,13 +1208,6 @@ mod tests {
                 message: Cow::Borrowed("auth-required: this policy always requires auth")
             }
         );
-    }
-
-    async fn next_relay_message(socket: &mut WebSocket) -> RelayMessage<'static> {
-        let Message::Text(text) = socket.next().await.unwrap().unwrap() else {
-            panic!("unexpected websocket message");
-        };
-        RelayMessage::from_json(text.as_bytes()).unwrap()
     }
 
     #[tokio::test]

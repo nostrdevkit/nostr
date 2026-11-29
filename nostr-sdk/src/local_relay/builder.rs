@@ -217,32 +217,36 @@ pub struct LocalRelayTestOptions {
 #[deprecated(since = "0.45.0", note = "Use `LocalRelayBuilderNip42Mode` instead")]
 pub type RelayBuilderNip42Mode = LocalRelayBuilderNip42Mode;
 
-/// NIP42 mode
+/// NIP-42 mode
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum LocalRelayBuilderNip42Mode {
-    /// Require authentication for writing
-    Write,
-    /// Require authentication for reading
-    Read,
-    /// Always require authentication
+    /// Never require authentication
+    ///
+    /// Policies ask for it by rejecting with [`MachineReadablePrefix::AuthRequired`].
     #[default]
-    Both,
-    /// Never require authentication: policies ask for it by rejecting with
-    /// [`MachineReadablePrefix::AuthRequired`]
     OnDemand,
+    /// Require authentication only for writing
+    Write,
+    /// Require authentication only for reading
+    Read,
+    /// Require authentication both for read and write
+    ReadAndWrite,
+    /// Always require authentication
+    #[deprecated(since = "0.46.0", note = "Use Always instead")]
+    Both,
 }
 
 impl LocalRelayBuilderNip42Mode {
-    /// Check if is [`LocalRelayBuilderNip42Mode::Read`] or [`LocalRelayBuilderNip42Mode::Both`]
+    /// Check if is [`LocalRelayBuilderNip42Mode::Read`] or [`LocalRelayBuilderNip42Mode::ReadAndWrite`]
     #[inline]
     pub fn is_read(&self) -> bool {
-        matches!(self, Self::Read | Self::Both)
+        matches!(self, Self::Read | Self::ReadAndWrite)
     }
 
-    /// Check if is [`LocalRelayBuilderNip42Mode::Write`] or [`LocalRelayBuilderNip42Mode::Both`]
+    /// Check if is [`LocalRelayBuilderNip42Mode::Write`] or [`LocalRelayBuilderNip42Mode::ReadAndWrite`]
     #[inline]
     pub fn is_write(&self) -> bool {
-        matches!(self, Self::Write | Self::Both)
+        matches!(self, Self::Write | Self::ReadAndWrite)
     }
 }
 
@@ -250,7 +254,7 @@ impl LocalRelayBuilderNip42Mode {
 #[deprecated(since = "0.45.0", note = "Use `LocalRelayBuilderNip42` instead")]
 pub type RelayBuilderNip42 = LocalRelayBuilderNip42;
 
-/// NIP42 options
+/// NIP-42 options
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LocalRelayBuilderNip42 {
     /// Mode
@@ -264,6 +268,19 @@ pub struct LocalRelayBuilderNip42 {
 }
 
 impl LocalRelayBuilderNip42 {
+    /// Creates a new instance that never requires authentication by itself.
+    ///
+    /// AUTH events are still checked, against [`LocalRelayBuilderNip42::relay_url`] if set,
+    /// and policies can ask for authentication by rejecting with
+    /// [`MachineReadablePrefix::AuthRequired`].
+    #[inline]
+    pub fn on_demand() -> Self {
+        Self {
+            mode: LocalRelayBuilderNip42Mode::OnDemand,
+            relay_url: None,
+        }
+    }
+
     /// Creates a new instance configured for write-only.
     #[inline]
     pub fn write() -> Self {
@@ -286,20 +303,7 @@ impl LocalRelayBuilderNip42 {
     #[inline]
     pub fn read_and_write() -> Self {
         Self {
-            mode: LocalRelayBuilderNip42Mode::Both,
-            relay_url: None,
-        }
-    }
-
-    /// Creates a new instance that never requires authentication by itself.
-    ///
-    /// AUTH events are still checked, against [`LocalRelayBuilderNip42::relay_url`] if set,
-    /// and policies can ask for authentication by rejecting with
-    /// [`MachineReadablePrefix::AuthRequired`].
-    #[inline]
-    pub fn on_demand() -> Self {
-        Self {
-            mode: LocalRelayBuilderNip42Mode::OnDemand,
+            mode: LocalRelayBuilderNip42Mode::ReadAndWrite,
             relay_url: None,
         }
     }
@@ -335,8 +339,7 @@ pub struct LocalRelayBuilder {
     pub(crate) auth_events_per_minute: u32,
     /// Text messages per minute per connection
     pub(crate) messages_per_minute: u32,
-    /// NIP42 options
-    pub(crate) nip42: Option<LocalRelayBuilderNip42>,
+    pub(crate) nip42: LocalRelayBuilderNip42,
     /// Max connections allowed
     pub(crate) max_connections: Option<usize>,
     /// Max WebSocket message size
@@ -395,7 +398,7 @@ impl Default for LocalRelayBuilder {
             queries_per_minute: DEFAULT_QUERIES_PER_MINUTE,
             auth_events_per_minute: DEFAULT_AUTH_EVENTS_PER_MINUTE,
             messages_per_minute: DEFAULT_MESSAGES_PER_MINUTE,
-            nip42: None,
+            nip42: LocalRelayBuilderNip42::default(),
             max_connections: None,
             max_websocket_message_size: DEFAULT_MAX_WEBSOCKET_MESSAGE_SIZE,
             max_event_size: DEFAULT_MAX_EVENT_SIZE,
@@ -494,7 +497,7 @@ impl LocalRelayBuilder {
     /// Require NIP42 authentication
     #[inline]
     pub fn nip42(mut self, opts: LocalRelayBuilderNip42) -> Self {
-        self.nip42 = Some(opts);
+        self.nip42 = opts;
         self
     }
 

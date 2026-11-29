@@ -75,7 +75,7 @@ pub(super) struct InnerLocalRelay {
     kinds_blacklist: HashSet<Kind>,
     write_policy: Option<Arc<dyn WritePolicy>>,
     query_policy: Option<Arc<dyn QueryPolicy>>,
-    nip42: Option<LocalRelayBuilderNip42>,
+    nip42: LocalRelayBuilderNip42,
     test: LocalRelayTestOptions,
     running: Arc<AtomicBool>,
 }
@@ -664,11 +664,8 @@ impl InnerLocalRelay {
                     .await;
                 }
 
-                // Check if it's configured to require NIP42 authentication for writing
-                let require_nip42_auth: bool = match &self.nip42 {
-                    Some(nip42) => nip42.mode.is_write(),
-                    None => false,
-                };
+                // Check if it's configured to require NIP-42 authentication for writing
+                let require_nip42_auth: bool = self.nip42.mode.is_write();
 
                 // Check if it's a protected event
                 let is_protected: bool = event.is_protected();
@@ -953,11 +950,10 @@ impl InnerLocalRelay {
                     .await;
                 }
 
-                let relay_url: RelayUrl =
-                    match self.nip42.as_ref().and_then(|opts| opts.relay_url.as_ref()) {
-                        Some(url) => url.clone(),
-                        None => self.url().await,
-                    };
+                let relay_url: Cow<RelayUrl> = match &self.nip42.relay_url {
+                    Some(url) => Cow::Borrowed(url),
+                    None => Cow::Owned(self.url().await),
+                };
                 match session.nip42.check_challenge(&event, &relay_url) {
                     Ok(()) => {
                         send_msg(
@@ -1473,11 +1469,9 @@ impl InnerLocalRelay {
         Ok(())
     }
 
+    #[inline]
     fn requires_read_auth(&self, session: &Session<'_>) -> bool {
-        self.nip42
-            .as_ref()
-            .is_some_and(|nip42| nip42.mode.is_read())
-            && !session.nip42.is_authenticated()
+        self.nip42.mode.is_read() && !session.nip42.is_authenticated()
     }
 
     fn subscription_id_exceeds_limit(&self, subscription_id: &SubscriptionId) -> bool {
