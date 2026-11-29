@@ -65,6 +65,7 @@
 - Reset subscription EOSE and event-limit tracking when a `REQ` is sent again on the same connection.
 - Avoid a duplicate subscription `REQ` when another `REQ` for it is queued while it's being restored after a reconnection.
 - Log `LocalRelay` WebSocket read errors, such as a client disconnecting without a close frame, at debug level instead of error.
+- Send `AUTH` challenge when a `LocalRelay` query or write policy returns `MachineReadablePrefix::AuthRequired`
 
 ### Deprecated
 

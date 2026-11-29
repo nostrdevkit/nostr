@@ -674,14 +674,7 @@ impl InnerLocalRelay {
 
                 // Check if authentication is required
                 if (require_nip42_auth || is_protected) && !session.nip42.is_authenticated() {
-                    // Generate and send AUTH challenge
-                    send_msg(
-                        ws_tx,
-                        RelayMessage::Auth {
-                            challenge: Cow::Owned(session.nip42.generate_challenge()),
-                        },
-                    )
-                    .await?;
+                    generate_and_send_auth_challenge(ws_tx, &mut session.nip42).await?;
 
                     // Return error
                     return send_msg(
@@ -747,6 +740,10 @@ impl InnerLocalRelay {
                         status,
                     } = policy.admit_event(&event, addr).await
                     {
+                        if let MachineReadablePrefix::AuthRequired = prefix {
+                            generate_and_send_auth_challenge(ws_tx, &mut session.nip42).await?;
+                        }
+
                         return send_msg(
                             ws_tx,
                             RelayMessage::Ok {
@@ -877,12 +874,7 @@ impl InnerLocalRelay {
                 }
 
                 if self.requires_read_auth(session) {
-                    return send_auth_and_close(
-                        ws_tx,
-                        subscription_id,
-                        session.nip42.generate_challenge(),
-                    )
-                    .await;
+                    return send_auth_and_close(ws_tx, subscription_id, &mut session.nip42).await;
                 }
 
                 let mut filter = filter.into_owned();
@@ -890,6 +882,10 @@ impl InnerLocalRelay {
                     if let QueryPolicyResult::Reject { prefix, message } =
                         policy.admit_query(&mut filter, addr).await
                     {
+                        if let MachineReadablePrefix::AuthRequired = prefix {
+                            generate_and_send_auth_challenge(ws_tx, &mut session.nip42).await?;
+                        }
+
                         return send_msg(
                             ws_tx,
                             RelayMessage::Closed {
@@ -905,12 +901,8 @@ impl InnerLocalRelay {
                 match self.gift_wrap_query_access(session, [&filter]) {
                     GiftWrapQueryAccess::Allowed => {}
                     GiftWrapQueryAccess::AuthRequired => {
-                        return send_auth_and_close(
-                            ws_tx,
-                            subscription_id,
-                            session.nip42.generate_challenge(),
-                        )
-                        .await;
+                        return send_auth_and_close(ws_tx, subscription_id, &mut session.nip42)
+                            .await;
                     }
                     GiftWrapQueryAccess::Forbidden => {
                         return send_gift_wrap_error(ws_tx, subscription_id).await;
@@ -1029,12 +1021,7 @@ impl InnerLocalRelay {
                 }
 
                 if self.requires_read_auth(session) {
-                    return send_auth_and_neg_err(
-                        ws_tx,
-                        subscription_id,
-                        session.nip42.generate_challenge(),
-                    )
-                    .await;
+                    return send_auth_and_neg_err(ws_tx, subscription_id, &mut session.nip42).await;
                 }
 
                 let mut filter = filter.into_owned();
@@ -1042,6 +1029,10 @@ impl InnerLocalRelay {
                     if let QueryPolicyResult::Reject { prefix, message } =
                         policy.admit_query(&mut filter, addr).await
                     {
+                        if let MachineReadablePrefix::AuthRequired = prefix {
+                            generate_and_send_auth_challenge(ws_tx, &mut session.nip42).await?;
+                        }
+
                         return send_msg(
                             ws_tx,
                             RelayMessage::NegErr {
@@ -1057,12 +1048,8 @@ impl InnerLocalRelay {
                 match self.gift_wrap_query_access(session, [&filter]) {
                     GiftWrapQueryAccess::Allowed => {}
                     GiftWrapQueryAccess::AuthRequired => {
-                        return send_auth_and_neg_err(
-                            ws_tx,
-                            subscription_id,
-                            session.nip42.generate_challenge(),
-                        )
-                        .await;
+                        return send_auth_and_neg_err(ws_tx, subscription_id, &mut session.nip42)
+                            .await;
                     }
                     GiftWrapQueryAccess::Forbidden => {
                         return send_gift_wrap_neg_err(ws_tx, subscription_id).await;
@@ -1311,8 +1298,7 @@ impl InnerLocalRelay {
         // Check NIP42
         // TODO: check if public key allowed
         if self.requires_read_auth(session) {
-            return send_auth_and_close(ws_tx, subscription_id, session.nip42.generate_challenge())
-                .await;
+            return send_auth_and_close(ws_tx, subscription_id, &mut session.nip42).await;
         }
 
         // Check query policy
@@ -1321,6 +1307,10 @@ impl InnerLocalRelay {
                 if let QueryPolicyResult::Reject { prefix, message } =
                     policy.admit_query(filter, addr).await
                 {
+                    if let MachineReadablePrefix::AuthRequired = prefix {
+                        generate_and_send_auth_challenge(ws_tx, &mut session.nip42).await?;
+                    }
+
                     return send_msg(
                         ws_tx,
                         RelayMessage::Closed {
@@ -1337,12 +1327,7 @@ impl InnerLocalRelay {
         match self.gift_wrap_query_access(session, &filters) {
             GiftWrapQueryAccess::Allowed => {}
             GiftWrapQueryAccess::AuthRequired => {
-                return send_auth_and_close(
-                    ws_tx,
-                    subscription_id,
-                    session.nip42.generate_challenge(),
-                )
-                .await;
+                return send_auth_and_close(ws_tx, subscription_id, &mut session.nip42).await;
             }
             GiftWrapQueryAccess::Forbidden => {
                 return send_gift_wrap_error(ws_tx, subscription_id).await;
@@ -1573,24 +1558,38 @@ where
     .await
 }
 
-async fn send_auth_and_close<S>(
+/// Generate and send AUTH challenge, if not already authenticated.
+#[inline]
+async fn generate_and_send_auth_challenge<S>(
     tx: &mut WsTx<S>,
-    subscription_id: Cow<'_, SubscriptionId>,
-    challenge: String,
+    session: &mut Nip42Session,
 ) -> Result<(), Error>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    // Generate and send AUTH challenge
+    if session.is_authenticated() {
+        return Ok(());
+    }
+
     send_msg(
         tx,
         RelayMessage::Auth {
-            challenge: Cow::Owned(challenge),
+            challenge: Cow::Owned(session.generate_challenge()),
         },
     )
-    .await?;
+    .await
+}
 
-    // Return error
+async fn send_auth_and_close<S>(
+    tx: &mut WsTx<S>,
+    subscription_id: Cow<'_, SubscriptionId>,
+    session: &mut Nip42Session,
+) -> Result<(), Error>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    generate_and_send_auth_challenge(tx, session).await?;
+
     send_msg(
         tx,
         RelayMessage::Closed {
@@ -1607,18 +1606,13 @@ where
 async fn send_auth_and_neg_err<S>(
     tx: &mut WsTx<S>,
     subscription_id: Cow<'_, SubscriptionId>,
-    challenge: String,
+    session: &mut Nip42Session,
 ) -> Result<(), Error>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    send_msg(
-        tx,
-        RelayMessage::Auth {
-            challenge: Cow::Owned(challenge),
-        },
-    )
-    .await?;
+    // Generate and send AUTH challenge
+    generate_and_send_auth_challenge(tx, session).await?;
 
     send_msg(
         tx,
@@ -1712,6 +1706,8 @@ where
 
 #[cfg(test)]
 mod tests {
+    use std::pin::Pin;
+
     use super::*;
 
     #[derive(Debug, Default)]
@@ -1725,8 +1721,7 @@ mod tests {
             &'a self,
             query: &'a mut Filter,
             _addr: &'a SocketAddr,
-        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = QueryPolicyResult> + Send + 'a>>
-        {
+        ) -> Pin<Box<dyn Future<Output = QueryPolicyResult> + Send + 'a>> {
             Box::pin(async move {
                 if query.limit == Some(42) {
                     self.entered.notify_one();
@@ -1930,8 +1925,7 @@ mod tests {
             &'a self,
             _event: &'a Event,
             _addr: &'a SocketAddr,
-        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = WritePolicyResult> + Send + 'a>>
-        {
+        ) -> Pin<Box<dyn Future<Output = WritePolicyResult> + Send + 'a>> {
             Box::pin(async {
                 WritePolicyResult::reject(MachineReadablePrefix::Blocked, "write rejected")
             })
@@ -1946,8 +1940,7 @@ mod tests {
             &'a self,
             query: &'a mut Filter,
             _addr: &'a SocketAddr,
-        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = QueryPolicyResult> + Send + 'a>>
-        {
+        ) -> Pin<Box<dyn Future<Output = QueryPolicyResult> + Send + 'a>> {
             Box::pin(async move {
                 *query = Filter::new().kind(Kind::GiftWrap);
                 QueryPolicyResult::Accept

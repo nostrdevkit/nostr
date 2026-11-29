@@ -14,6 +14,7 @@ pub use self::mock::*;
 
 #[cfg(test)]
 mod tests {
+    use std::borrow::Cow;
     use std::collections::BTreeSet;
     use std::future::Future;
     use std::net::SocketAddr;
@@ -26,7 +27,7 @@ mod tests {
     use nostr::event::{Event, EventBuilder, EventId, FinalizeEvent, Kind, Tag};
     use nostr::filter::Filter;
     use nostr::key::{Keys, PublicKey};
-    use nostr::message::{MachineReadablePrefix, RelayMessage};
+    use nostr::message::{ClientMessage, MachineReadablePrefix, RelayMessage, SubscriptionId};
     use nostr::nips::nip17::PrivateDirectMessageBuilder;
     use nostr::types::RelayUrl;
     use nostr_memory::MemoryDatabase;
@@ -67,6 +68,39 @@ mod tests {
             Box::pin(async move {
                 *query = query.clone().hashtag(UPDATE_TAG);
                 QueryPolicyResult::Accept
+            })
+        }
+    }
+
+    #[derive(Debug)]
+    struct AlwaysRequireAuth;
+
+    impl WritePolicy for AlwaysRequireAuth {
+        fn admit_event<'a>(
+            &'a self,
+            _event: &'a Event,
+            _addr: &'a SocketAddr,
+        ) -> Pin<Box<dyn Future<Output = WritePolicyResult> + Send + 'a>> {
+            Box::pin(async move {
+                WritePolicyResult::reject(
+                    MachineReadablePrefix::AuthRequired,
+                    "this policy always requires auth",
+                )
+            })
+        }
+    }
+
+    impl QueryPolicy for AlwaysRequireAuth {
+        fn admit_query<'a>(
+            &'a self,
+            _query: &'a mut Filter,
+            _addr: &'a SocketAddr,
+        ) -> Pin<Box<dyn Future<Output = QueryPolicyResult> + Send + 'a>> {
+            Box::pin(async move {
+                QueryPolicyResult::reject(
+                    MachineReadablePrefix::AuthRequired,
+                    "this policy always requires auth",
+                )
             })
         }
     }
@@ -1076,5 +1110,96 @@ mod tests {
         })
         .await
         .expect("connection did not enforce the configured three-frame limit");
+    }
+
+    #[tokio::test]
+    async fn test_write_policy_requires_auth() {
+        let relay = LocalRelay::builder()
+            .write_policy(AlwaysRequireAuth)
+            .build();
+        relay.run().await.unwrap();
+
+        let url: Url = relay.url().await.into();
+        let mut socket = WebSocket::connect(&url, &ConnectionMode::direct())
+            .await
+            .unwrap();
+
+        let keys = Keys::generate();
+        let event = EventBuilder::new(Kind::TextNote)
+            .content("empty")
+            .finalize(&keys)
+            .unwrap();
+
+        socket
+            .send(Message::Text(
+                ClientMessage::Event(Cow::Borrowed(&event)).as_json().into(),
+            ))
+            .await
+            .unwrap();
+
+        let challenge = socket.next().await.unwrap().unwrap();
+        assert!(matches!(challenge, Message::Text(_)));
+        let text = challenge.as_text().unwrap();
+        let msg = RelayMessage::from_json(text).unwrap();
+        assert!(matches!(msg, RelayMessage::Auth { .. }));
+
+        let challenge = socket.next().await.unwrap().unwrap();
+        assert!(matches!(challenge, Message::Text(_)));
+        let text = challenge.as_text().unwrap();
+        let msg = RelayMessage::from_json(text).unwrap();
+        assert_eq!(
+            msg,
+            RelayMessage::Ok {
+                event_id: event.id,
+                status: false,
+                message: Cow::Borrowed("auth-required: this policy always requires auth")
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn test_read_policy_requires_auth() {
+        let relay = LocalRelay::builder()
+            .query_policy(AlwaysRequireAuth)
+            .build();
+        relay.run().await.unwrap();
+
+        let url: Url = relay.url().await.into();
+        let mut socket = WebSocket::connect(&url, &ConnectionMode::direct())
+            .await
+            .unwrap();
+
+        let subscription_id = SubscriptionId::generate();
+        let filter = Filter::new().kind(Kind::TextNote);
+
+        socket
+            .send(Message::Text(
+                ClientMessage::Req {
+                    subscription_id: Cow::Borrowed(&subscription_id),
+                    filters: vec![Cow::Owned(filter)],
+                }
+                .as_json()
+                .into(),
+            ))
+            .await
+            .unwrap();
+
+        let challenge = socket.next().await.unwrap().unwrap();
+        assert!(matches!(challenge, Message::Text(_)));
+        let text = challenge.as_text().unwrap();
+        let msg = RelayMessage::from_json(text).unwrap();
+        assert!(matches!(msg, RelayMessage::Auth { .. }));
+
+        let challenge = socket.next().await.unwrap().unwrap();
+        assert!(matches!(challenge, Message::Text(_)));
+        let text = challenge.as_text().unwrap();
+        let msg = RelayMessage::from_json(text).unwrap();
+        assert_eq!(
+            msg,
+            RelayMessage::Closed {
+                subscription_id: Cow::Owned(subscription_id),
+                message: Cow::Borrowed("auth-required: this policy always requires auth")
+            }
+        );
     }
 }
