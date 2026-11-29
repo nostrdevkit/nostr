@@ -24,11 +24,12 @@ mod tests {
     use async_wsocket::{ConnectionMode, Message, Url, WebSocket};
     use futures::{SinkExt, StreamExt};
     use negentropy::{Negentropy, NegentropyStorageVector};
-    use nostr::event::{Event, EventBuilder, EventId, FinalizeEvent, Kind, Tag};
+    use nostr::event::{Event, EventBuilder, EventId, FinalizeEvent, IntoEventBuilder, Kind, Tag};
     use nostr::filter::Filter;
     use nostr::key::{Keys, PublicKey};
     use nostr::message::{ClientMessage, MachineReadablePrefix, RelayMessage, SubscriptionId};
     use nostr::nips::nip17::PrivateDirectMessageBuilder;
+    use nostr::nips::nip42::ClientAuthentication;
     use nostr::types::RelayUrl;
     use nostr_memory::MemoryDatabase;
     use tokio::time;
@@ -1201,5 +1202,99 @@ mod tests {
                 message: Cow::Borrowed("auth-required: this policy always requires auth")
             }
         );
+    }
+
+    async fn next_relay_message(socket: &mut WebSocket) -> RelayMessage<'static> {
+        let Message::Text(text) = socket.next().await.unwrap().unwrap() else {
+            panic!("unexpected websocket message");
+        };
+        RelayMessage::from_json(text.as_bytes()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn test_nip42_on_demand_does_not_require_auth() {
+        let relay = LocalRelay::builder()
+            .nip42(LocalRelayBuilderNip42::on_demand())
+            .build();
+        relay.run().await.unwrap();
+
+        let url: Url = relay.url().await.into();
+        let mut socket = WebSocket::connect(&url, &ConnectionMode::direct())
+            .await
+            .unwrap();
+
+        let event = EventBuilder::new(Kind::TextNote)
+            .content("on demand")
+            .finalize(&Keys::generate())
+            .unwrap();
+        socket
+            .send(Message::Text(
+                ClientMessage::Event(Cow::Borrowed(&event)).as_json().into(),
+            ))
+            .await
+            .unwrap();
+        assert!(matches!(
+            next_relay_message(&mut socket).await,
+            RelayMessage::Ok { event_id, status: true, .. } if event_id == event.id
+        ));
+
+        socket
+            .send(Message::Text(r#"["REQ","read",{}]"#.into()))
+            .await
+            .unwrap();
+        assert!(matches!(
+            next_relay_message(&mut socket).await,
+            RelayMessage::Event { event: received, .. } if received.id == event.id
+        ));
+        assert!(matches!(
+            next_relay_message(&mut socket).await,
+            RelayMessage::EndOfStoredEvents { subscription_id, .. } if subscription_id.as_str() == "read"
+        ));
+    }
+
+    #[tokio::test]
+    async fn test_nip42_on_demand_checks_auth_against_relay_url() {
+        let public_url = RelayUrl::parse("wss://relay.example.com").unwrap();
+        let relay = LocalRelay::builder()
+            .nip42(LocalRelayBuilderNip42::on_demand().relay_url(public_url.clone()))
+            .query_policy(AlwaysRequireAuth)
+            .build();
+        relay.run().await.unwrap();
+
+        let bind_url: RelayUrl = relay.url().await;
+        let url: Url = bind_url.clone().into();
+        let mut socket = WebSocket::connect(&url, &ConnectionMode::direct())
+            .await
+            .unwrap();
+
+        socket
+            .send(Message::Text(r#"["REQ","read",{}]"#.into()))
+            .await
+            .unwrap();
+        let RelayMessage::Auth { challenge } = next_relay_message(&mut socket).await else {
+            panic!("expected an AUTH challenge");
+        };
+        assert!(matches!(
+            next_relay_message(&mut socket).await,
+            RelayMessage::Closed { message, .. } if message.starts_with("auth-required:")
+        ));
+
+        let keys = Keys::generate();
+        for (relay_url, accepted) in [(bind_url, false), (public_url, true)] {
+            let auth = ClientAuthentication::new(challenge.as_ref(), relay_url)
+                .into_event_builder()
+                .finalize(&keys)
+                .unwrap();
+            socket
+                .send(Message::Text(
+                    ClientMessage::Auth(Cow::Borrowed(&auth)).as_json().into(),
+                ))
+                .await
+                .unwrap();
+            assert!(matches!(
+                next_relay_message(&mut socket).await,
+                RelayMessage::Ok { event_id, status, .. } if event_id == auth.id && status == accepted
+            ));
+        }
     }
 }

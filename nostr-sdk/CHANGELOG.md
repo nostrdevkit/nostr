@@ -46,6 +46,7 @@
 - Add `SyncEvents::with_outcomes` to retain partial reconciliation progress with its terminal error.
 - Add `LocalRelay::connections_left` (https://github.com/nostrdevkit/nostr/pull/1459)
 - Add `LocalRelayBuilderNip42::relay_url` to make it possible to configure a custom `relay_url` for the nip42 challenge validation (https://github.com/nostrdevkit/nostr/pull/1476)
+- Add `LocalRelayBuilderNip42Mode::OnDemand` and `LocalRelayBuilderNip42::on_demand`, to check NIP-42 authentication against `relay_url` while leaving to the policies when to require it (https://github.com/nostrdevkit/nostr/issues/1518)
 - Add `LocalRelayBuilder::new_event_channel_size` for customizing the size of the channel used to notify new received events
 - Add opt-in receiver gap reporting with `NotificationStream::with_gaps()`.
 - Add `Relay::reissue_subscription` to queue `CLOSE` and `REQ` for a long-lived subscription as a single unit, so the relay sends its stored events again.
