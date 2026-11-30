@@ -5,21 +5,21 @@ use core::fmt;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum RelayStatus {
     /// The relay has just been created.
-    Initialized = 0,
+    Initialized,
     /// A connection has been requested or is being established.
-    Connecting = 2,
+    Connecting,
     /// Connected.
-    Connected = 3,
+    Connected,
     /// The connection failed, but another attempt will occur soon.
-    Disconnected = 4,
+    Disconnected,
     /// No connection or automatic retry is scheduled. Call `connect` to reconnect.
-    Idle = 5,
+    Idle,
     /// The relay has been banned.
-    Banned = 6,
+    Banned,
     /// The relay is sleeping and will reconnect when activity resumes.
-    Sleeping = 7,
+    Sleeping,
     /// The relay has been shut down and can't be used again.
-    Shutdown = 8,
+    Shutdown,
 }
 
 impl fmt::Display for RelayStatus {
