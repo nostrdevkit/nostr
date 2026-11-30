@@ -22,9 +22,6 @@ std = [
     "base64?/std",
     "bech32/std",
     "bitcoin_hashes/std",
-    "cbc?/std",
-    "chacha20?/std",
-    "chacha20poly1305?/std",
     "faster-hex/std",
     "rand?/std",
     "secp256k1/std",
@@ -66,13 +63,13 @@ nip60 = ["nip44"]
 nip98 = ["dep:base64"]
 
 [dependencies]
-aes = { version = "0.8", optional = true }
+aes = { version = "0.9", optional = true }
 base64 = { workspace = true, optional = true }
 bech32 = { version = "0.12", default-features = false }
 bitcoin_hashes = { workspace = true, default-features = false, features = ["serde"] }
-cbc = { version = "0.1", optional = true }
-chacha20 = { version = "0.9", optional = true }
-chacha20poly1305 = { version = "0.10", default-features = false, optional = true }
+cbc = { version = "0.2", optional = true }
+chacha20 = { version = "0.10", optional = true }
+chacha20poly1305 = { version = "0.11", default-features = false, features = ["zeroize"], optional = true }
 faster-hex.workspace = true
 opaquerr.workspace = true
 rand = { workspace = true, default-features = false, optional = true }

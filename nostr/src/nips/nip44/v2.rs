@@ -235,8 +235,10 @@ pub fn encrypt_to_bytes_with_nonce(
     payload.resize(payload_len, 0);
 
     // Compose cipher and encrypt in place
+    let key = keys.encryption().try_into().map_err(Error::crypto)?;
+    let iv = keys.nonce().try_into().map_err(Error::crypto)?;
     let ciphertext: &mut [u8] = &mut payload[VERSION_SIZE + NONCE_SIZE..mac_start];
-    let mut cipher = ChaCha20::new(keys.encryption().into(), keys.nonce().into());
+    let mut cipher = ChaCha20::new(&key, &iv);
     cipher.apply_keystream(ciphertext);
 
     // HMAC-SHA256 over nonce | ciphertext, both already contiguous in `payload`
@@ -291,7 +293,9 @@ pub fn decrypt_to_bytes(
     }
 
     // Compose cipher
-    let mut cipher = ChaCha20::new(keys.encryption().into(), keys.nonce().into());
+    let key = keys.encryption().try_into().map_err(Error::crypto)?;
+    let iv = keys.nonce().try_into().map_err(Error::crypto)?;
+    let mut cipher = ChaCha20::new(&key, &iv);
     let mut decrypted: Vec<u8> = Vec::new();
     decrypted
         .try_reserve_exact(buffer.len())
@@ -766,7 +770,9 @@ mod tests {
     ) -> Vec<u8> {
         let nonce: [u8; 32] = [0x42; 32];
         let keys: MessageKeys = get_message_keys(conversation_key, &nonce);
-        let mut cipher = ChaCha20::new(keys.encryption().into(), keys.nonce().into());
+        let key = keys.encryption().try_into().unwrap();
+        let iv = keys.nonce().try_into().unwrap();
+        let mut cipher = ChaCha20::new(&key, &iv);
         cipher.apply_keystream(&mut padded_plaintext);
 
         let mut engine: HmacEngine<sha256::HashEngine> = HmacEngine::new(keys.auth());
@@ -890,7 +896,9 @@ mod tests {
 
             let keys: MessageKeys = get_message_keys(&conversation_key, &nonce);
             let mut buffer: Vec<u8> = pad(&plaintext).unwrap();
-            let mut cipher = ChaCha20::new(keys.encryption().into(), keys.nonce().into());
+            let key = keys.encryption().try_into().unwrap();
+            let iv = keys.nonce().try_into().unwrap();
+            let mut cipher = ChaCha20::new(&key, &iv);
             cipher.apply_keystream(&mut buffer);
 
             let mut engine: HmacEngine<sha256::HashEngine> = HmacEngine::new(keys.auth());

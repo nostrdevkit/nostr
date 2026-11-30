@@ -40,6 +40,10 @@
 ### Changed
 
 - Bump `secp256k1` to 0.33
+- Bump `aes` to 0.9
+- Bump `cbc` to 0.2
+- Bump `chacha20` to 0.10
+- Bump `chacha20poly1305` to 0.11
 
 ### Added
 

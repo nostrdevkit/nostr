@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 
 use aes::Aes256;
 use aes::cipher::block_padding::Pkcs7;
-use aes::cipher::{BlockDecryptMut, BlockEncryptMut, KeyIvInit};
+use aes::cipher::{BlockModeDecrypt, BlockModeEncrypt, KeyIvInit};
 use base64::engine::{Engine, general_purpose};
 use cbc::{Decryptor, Encryptor};
 #[cfg(feature = "rand")]
@@ -86,7 +86,7 @@ where
         Aes256CbcEnc::new_from_slices(key.as_slice(), &iv).map_err(Error::malformed_display)?;
 
     // Encrypt
-    let result: Vec<u8> = cipher.encrypt_padded_vec_mut::<Pkcs7>(content.as_ref());
+    let result: Vec<u8> = cipher.encrypt_padded_vec::<Pkcs7>(content.as_ref());
 
     // Encode with base64
     Ok(format!(
@@ -136,8 +136,8 @@ where
 
     let cipher: Aes256CbcDec =
         Aes256CbcDec::new_from_slices(key.as_slice(), &iv).map_err(Error::malformed_display)?;
-    let result = cipher
-        .decrypt_padded_vec_mut::<Pkcs7>(&encrypted_content)
+    let result: Vec<u8> = cipher
+        .decrypt_padded_vec::<Pkcs7>(&encrypted_content)
         .map_err(|_| Error::with_static_message(ErrorKind::Crypto, "wrong block mode"))?;
 
     Ok(result)
