@@ -18,7 +18,6 @@ use rand::{TryRng, TryCryptoRng};
 use secp256k1::Secp256k1;
 use nostr::key::{Keys, SecretKey};
 use nostr::nips::nip19::{FromBech32, ToBech32};
-use nostr::nips::nip06::FromMnemonic;
 
 // this is the allocator the application will use
 #[global_allocator]
@@ -64,12 +63,6 @@ fn main() -> ! {
             .unwrap();
     let keys = Keys::new_with_ctx(&secp, secret_key);
     hprintln!("Restored keys from bech32:");
-    print_keys(&keys);
-
-    // Restore from menmonic
-    let mnemonic: &str = "equal dragon fabric refuse stable cherry smoke allow alley easy never medal attend together lumber movie what sad siege weather matrix buffalo state shoot";
-    let keys = Keys::from_mnemonic_with_ctx(&secp, mnemonic, None, None, None, None).unwrap();
-    hprintln!("\nRestore keys from mnemonic:");
     print_keys(&keys);
 
     // Generate new random keys

@@ -80,7 +80,6 @@ The following crate feature flags are available:
 | `all-nips`         |   No    | Enable all NIPs                                               |
 | `nip03`            |   No    | Enable NIP-03: OpenTimestamps Attestations for Events         |
 | `nip04`            |   No    | Enable NIP-04: Encrypted Direct Message                       |
-| `nip06`            |   No    | Enable NIP-06: Basic key derivation from mnemonic seed phrase |
 | `nip44`            |   No    | Enable NIP-44: Encrypted Payloads (Versioned)                 |
 | `nip46`            |   No    | Enable NIP-46: Nostr Connect                                  |
 | `nip47`            |   No    | Enable NIP-47: Nostr Wallet Connect                           |

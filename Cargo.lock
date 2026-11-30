@@ -215,17 +215,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bip39"
-version = "2.2.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "90dbd31c98227229239363921e60fcf5e558e43ec69094d46fc4996f08d1d5bc"
-dependencies = [
- "bitcoin_hashes 0.14.1",
- "serde",
- "unicode-normalization",
-]
-
-[[package]]
 name = "bitcoin-consensus-encoding"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1724,7 +1713,6 @@ dependencies = [
  "aes",
  "base64",
  "bech32",
- "bip39",
  "bitcoin_hashes 1.1.0",
  "cbc",
  "chacha20",

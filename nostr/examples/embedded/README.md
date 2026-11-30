@@ -25,12 +25,6 @@ Restored keys from bech32:
 - Secret Key (bech32): nsec1j4c6269y9w0q2er2xjw8sv2ehyrtfxq3jwgdlxj6qfn8z4gjsq5qfvfk99
 - Public Key (bech32): npub14f8usejl26twx0dhuxjh9cas7keav9vr0v8nvtwtrjqx3vycc76qqh9nsy
 
-Restore keys from mnemonic:
-- Secret Key (hex): 06992419a8fe821dd8de03d4c300614e8feefb5ea936b76f89976dcace8aebee
-- Public Key (hex): 648777b13344158549551f215ab2885d71af8861456eebea7102b1c729fc2de2
-- Secret Key (bech32): nsec1q6vjgxdgl6ppmkx7q02vxqrpf687a7674ymtwmufjaku4n52a0hq9glmaf
-- Public Key (bech32): npub1vjrh0vfngs2c2j24rus44v5gt4c6lzrpg4hwh6n3q2cuw20u9h3q4qf4pg
-
 Random keys (using FakeRng):
 - Secret Key (hex): 3939393939393939393939393939393939393939393939393939393939393939
 - Public Key (hex): 1ff10be221c7b140505038042f5cc86530e9851a0e6c70ee16c18268768c2e02

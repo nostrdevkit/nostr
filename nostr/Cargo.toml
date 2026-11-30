@@ -21,7 +21,6 @@ std = [
     "alloc",
     "base64?/std",
     "bech32/std",
-    "bip39?/std",
     "bitcoin_hashes/std",
     "cbc?/std",
     "chacha20?/std",
@@ -56,9 +55,8 @@ rand = ["dep:rand"]
 os-rng = ["rand", "rand/sys_rng"]
 # Enable event POW mining using multi-threads
 pow-multi-thread = ["std"]
-all-nips = ["nip04", "nip06", "nip44", "nip46", "nip47", "nip49", "nip59", "nip60", "nip98"]
+all-nips = ["nip04", "nip44", "nip46", "nip47", "nip49", "nip59", "nip60", "nip98"]
 nip04 = ["dep:aes", "dep:base64", "dep:cbc", "dep:zeroize"]
-nip06 = ["dep:bip39"]
 nip44 = ["dep:base64", "dep:chacha20", "dep:zeroize"]
 nip46 = ["nip04", "nip44"]
 nip47 = ["nip04", "nip44"]
@@ -72,7 +70,6 @@ aes = { version = "0.8", optional = true }
 base64 = { workspace = true, optional = true }
 bech32 = { version = "0.12", default-features = false }
 bitcoin_hashes = { workspace = true, default-features = false, features = ["serde"] }
-bip39 = { version = "2.1", default-features = false, optional = true }
 cbc = { version = "0.1", optional = true }
 chacha20 = { version = "0.9", optional = true }
 chacha20poly1305 = { version = "0.10", default-features = false, optional = true }
@@ -99,10 +96,6 @@ required-features = ["std", "rand", "os-rng"]
 [[example]]
 name = "nip05"
 required-features = ["std"]
-
-[[example]]
-name = "nip06"
-required-features = ["std", "nip06"]
 
 [[example]]
 name = "nip09"
