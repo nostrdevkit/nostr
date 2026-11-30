@@ -50,7 +50,7 @@ alloc = [
     "zeroize?/alloc",
 ]
 # Enable random stuff
-rand = ["dep:rand"]
+rand = ["dep:rand", "secp256k1/rand"]
 # Enable OS Random Number Generator
 os-rng = ["rand", "rand/sys_rng"]
 # Enable event POW mining using multi-threads
@@ -77,7 +77,7 @@ faster-hex.workspace = true
 opaquerr.workspace = true
 rand = { workspace = true, default-features = false, optional = true }
 scrypt = { version = "0.12", default-features = false, optional = true }
-secp256k1 = { version = "0.30", default-features = false }
+secp256k1 = { version = "0.33", default-features = false }
 serde = { workspace = true, default-features = false, features = ["derive"] }
 serde_json.workspace = true
 unicode-normalization = { version = "0.1", default-features = false, optional = true }

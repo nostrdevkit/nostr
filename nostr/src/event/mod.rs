@@ -16,7 +16,7 @@ use core::future::Future;
 use core::hash::{Hash, Hasher};
 use core::pin::Pin;
 
-use secp256k1::{Secp256k1, Verification};
+use secp256k1::schnorr;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 mod builder;
@@ -38,8 +38,6 @@ use crate::nips::nip01::{Coordinate, Metadata};
 use crate::nips::nip19::{Nip19Event, ToBech32};
 use crate::nips::nip21::ToNostrUri;
 use crate::types::Timestamp;
-#[cfg(feature = "std")]
-use crate::util::SECP256K1;
 use crate::util::impl_json_methods;
 
 const ID: &str = "id";
@@ -156,37 +154,6 @@ impl Event {
         }
     }
 
-    /// Verify both [`EventId`] and [`Signature`]
-    #[inline]
-    #[cfg(feature = "std")]
-    pub fn verify(&self) -> Result<(), Error> {
-        self.verify_with_ctx(&SECP256K1)
-    }
-
-    /// Verify both [`EventId`] and [`Signature`]
-    pub fn verify_with_ctx<C>(&self, secp: &Secp256k1<C>) -> Result<(), Error>
-    where
-        C: Verification,
-    {
-        // Verify ID
-        if !self.verify_id() {
-            return Err(Error::with_static_message(
-                ErrorKind::Invalid,
-                "Invalid event ID",
-            ));
-        }
-
-        // Verify signature
-        if !self.verify_signature_with_ctx(secp) {
-            return Err(Error::with_static_message(
-                ErrorKind::Invalid,
-                "Invalid signature",
-            ));
-        }
-
-        Ok(())
-    }
-
     /// Verify if the [`EventId`] it's composed correctly
     pub fn verify_id(&self) -> bool {
         let id: EventId = EventId::compute(
@@ -201,23 +168,35 @@ impl Event {
 
     /// Verify only event [`Signature`]
     #[inline]
-    #[cfg(feature = "std")]
     pub fn verify_signature(&self) -> bool {
-        self.verify_signature_with_ctx(&SECP256K1)
-    }
-
-    /// Verify event signature
-    #[inline]
-    pub fn verify_signature_with_ctx<C>(&self, secp: &Secp256k1<C>) -> bool
-    where
-        C: Verification,
-    {
         match self.pubkey.xonly() {
-            Ok(public_key) => secp
-                .verify_schnorr(self.sig.as_secp256k1(), self.id.as_bytes(), &public_key)
-                .is_ok(),
+            Ok(public_key) => {
+                schnorr::verify(self.sig.as_secp256k1(), self.id.as_bytes(), &public_key).is_ok()
+            }
             Err(..) => false, // TODO: return error?
         }
+    }
+
+    /// Verify both [`EventId`] and [`Signature`]
+    #[inline]
+    pub fn verify(&self) -> Result<(), Error> {
+        // Verify ID
+        if !self.verify_id() {
+            return Err(Error::with_static_message(
+                ErrorKind::Invalid,
+                "Invalid event ID",
+            ));
+        }
+
+        // Verify signature
+        if !self.verify_signature() {
+            return Err(Error::with_static_message(
+                ErrorKind::Invalid,
+                "Invalid signature",
+            ));
+        }
+
+        Ok(())
     }
 
     /// Check POW

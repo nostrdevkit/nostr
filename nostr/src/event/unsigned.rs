@@ -2,15 +2,11 @@
 // Copyright (c) 2023-2025 Rust Nostr Developers
 // Distributed under the MIT software license
 
-//! Unsigned Event
-
 use alloc::boxed::Box;
 use alloc::string::String;
 use core::future::Future;
 use core::num::NonZeroU8;
 use core::pin::Pin;
-
-use secp256k1::{Secp256k1, Verification};
 
 use super::signature::Signature;
 use super::{
@@ -20,8 +16,6 @@ use crate::error::{Error, ErrorKind};
 use crate::key::PublicKey;
 use crate::nips::nip13::{AsyncPowAdapter, PowAdapter};
 use crate::types::Timestamp;
-#[cfg(feature = "std")]
-use crate::util::SECP256K1;
 use crate::util::impl_json_methods;
 
 #[inline]
@@ -136,23 +130,7 @@ impl UnsignedEvent {
     /// Add a signature to an unsigned event
     ///
     /// This method internally verifies the event ID and signature.
-    #[inline]
-    #[cfg(feature = "std")]
     pub fn add_signature(self, sig: Signature) -> Result<Event, Error> {
-        self.add_signature_with_ctx(&SECP256K1, sig)
-    }
-
-    /// Add a signature to an unsigned event
-    ///
-    /// Internally verifies the event ID and signature.
-    pub fn add_signature_with_ctx<C>(
-        self,
-        secp: &Secp256k1<C>,
-        sig: Signature,
-    ) -> Result<Event, Error>
-    where
-        C: Verification,
-    {
         let (id, verify_id): (EventId, bool) = match self.id {
             // Mark the ID as verified if it's already set, as may be wrong.
             Some(id) => (id, true),
@@ -176,7 +154,7 @@ impl UnsignedEvent {
         }
 
         // Verify event signature
-        if !event.verify_signature_with_ctx(secp) {
+        if !event.verify_signature() {
             return Err(Error::with_static_message(
                 ErrorKind::Invalid,
                 "invalid signature",

@@ -4,17 +4,9 @@
 
 #[cfg(feature = "rand")]
 use alloc::string::String;
-#[cfg(feature = "std")]
-use std::sync::LazyLock;
 
 #[cfg(feature = "rand")]
 use rand::Rng;
-#[cfg(all(feature = "std", feature = "os-rng"))]
-use rand::rand_core::UnwrapErr;
-#[cfg(feature = "os-rng")]
-use rand::rngs::SysRng;
-#[cfg(feature = "std")]
-use secp256k1::{All, Secp256k1};
 #[cfg(any(feature = "nip04", feature = "nip44"))]
 use secp256k1::{PublicKey as NormalizedPublicKey, ecdh};
 #[cfg(any(feature = "nip04", feature = "nip44"))]
@@ -95,21 +87,3 @@ pub(crate) fn generate_shared_key(
 
     Ok(shared_key)
 }
-
-/// Secp256k1 global context
-#[cfg(feature = "std")]
-pub(crate) static SECP256K1: LazyLock<Secp256k1<All>> = LazyLock::new(|| {
-    #[cfg(feature = "os-rng")]
-    let mut ctx: Secp256k1<All> = Secp256k1::new();
-    #[cfg(not(feature = "os-rng"))]
-    let ctx: Secp256k1<All> = Secp256k1::new();
-
-    // Randomize
-    #[cfg(feature = "os-rng")]
-    {
-        let seed: [u8; 32] = random_32_bytes(&mut UnwrapErr(SysRng));
-        ctx.seeded_randomize(&seed);
-    }
-
-    ctx
-});

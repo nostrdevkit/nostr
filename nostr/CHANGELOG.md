@@ -35,6 +35,11 @@
 - Change `RelayMessage::EndOfStoredEvents(id)` to `RelayMessage::EndOfStoredEvents { subscription_id, hints }` (https://github.com/nostrdevkit/nostr/pull/1501)
 - Change `EventBuilder::new` signature
 - Remove NIP-06 support
+- Remove `*_with_ctx` functions
+
+### Changed
+
+- Bump `secp256k1` to 0.33
 
 ### Added
 

@@ -33,7 +33,7 @@ const ENCODED_IV_SIZE: usize = 24;
 ///
 /// <div class="warning"><strong>Unsecure!</strong> Deprecated in favor of NIP17!</div>
 #[inline]
-#[cfg(all(feature = "std", feature = "os-rng"))]
+#[cfg(feature = "os-rng")]
 pub fn encrypt<T>(
     secret_key: &SecretKey,
     public_key: &PublicKey,

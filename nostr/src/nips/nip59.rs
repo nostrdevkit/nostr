@@ -6,42 +6,39 @@
 //!
 //! <https://github.com/nostr-protocol/nips/blob/master/59.md>
 
-#[cfg(all(feature = "std", feature = "os-rng"))]
+#[cfg(feature = "os-rng")]
 use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
-#[cfg(all(feature = "std", feature = "os-rng"))]
+#[cfg(feature = "os-rng")]
 use core::future::Future;
-#[cfg(all(feature = "std", feature = "os-rng"))]
+#[cfg(feature = "os-rng")]
 use core::ops::Range;
-#[cfg(all(feature = "std", feature = "os-rng"))]
+#[cfg(feature = "os-rng")]
 use core::pin::Pin;
 use core::time::Duration;
 
-#[cfg(all(feature = "std", feature = "os-rng"))]
+#[cfg(feature = "os-rng")]
 use rand::RngExt;
-#[cfg(all(feature = "std", feature = "os-rng"))]
+#[cfg(feature = "os-rng")]
 use rand::rand_core::UnwrapErr;
-#[cfg(all(feature = "std", feature = "os-rng"))]
+#[cfg(feature = "os-rng")]
 use rand::rngs::SysRng;
-use secp256k1::{Secp256k1, Verification};
 
 use crate::error::{Error, ErrorKind};
-#[cfg(all(feature = "std", feature = "os-rng"))]
+#[cfg(feature = "os-rng")]
 use crate::event::{AsyncSignEvent, EventBuilder, FinalizeEvent, FinalizeEventAsync, SignEvent};
 use crate::event::{Event, Kind, Tag, UnsignedEvent};
 use crate::key::PublicKey;
-#[cfg(all(feature = "std", feature = "os-rng"))]
+#[cfg(feature = "os-rng")]
 use crate::key::{AsyncGetPublicKey, GetPublicKey, Keys};
-#[cfg(all(feature = "std", feature = "os-rng"))]
+#[cfg(feature = "os-rng")]
 use crate::nips::nip44;
 use crate::nips::nip44::{AsyncNip44, Nip44};
-#[cfg(all(feature = "std", feature = "os-rng"))]
+#[cfg(feature = "os-rng")]
 use crate::types::Timestamp;
-#[cfg(feature = "std")]
-use crate::util::SECP256K1;
 
-#[cfg(all(feature = "std", feature = "os-rng"))]
+#[cfg(feature = "os-rng")]
 const RANGE_RANDOM_TIMESTAMP_TWEAK: Range<u64> = 0..172800; // From 0 secs to 2 days
 
 #[inline]
@@ -67,37 +64,8 @@ impl UnwrappedGift {
     /// Unwrap Gift Wrap event
     ///
     /// Internally verify the `seal` event
-    #[inline]
-    #[cfg(feature = "std")]
     pub fn from_gift_wrap<T>(signer: &T, gift_wrap: &Event) -> Result<Self, Error>
     where
-        T: Nip44,
-    {
-        Self::from_gift_wrap_with_ctx(&SECP256K1, signer, gift_wrap)
-    }
-
-    /// Unwrap Gift Wrap event
-    ///
-    /// Internally verify the `seal` event
-    #[inline]
-    #[cfg(feature = "std")]
-    pub async fn from_gift_wrap_async<T>(signer: &T, gift_wrap: &Event) -> Result<Self, Error>
-    where
-        T: AsyncNip44,
-    {
-        Self::from_gift_wrap_with_ctx_async(&SECP256K1, signer, gift_wrap).await
-    }
-
-    /// Unwrap Gift Wrap event
-    ///
-    /// Internally verify the `seal` event
-    pub fn from_gift_wrap_with_ctx<C, T>(
-        secp: &Secp256k1<C>,
-        signer: &T,
-        gift_wrap: &Event,
-    ) -> Result<Self, Error>
-    where
-        C: Verification,
         T: Nip44,
     {
         // Check event kind
@@ -105,13 +73,13 @@ impl UnwrappedGift {
             return Err(not_gift_wrap());
         }
         // Authenticate the outer event before using its metadata or decrypting its content.
-        gift_wrap.verify_with_ctx(secp)?;
+        gift_wrap.verify()?;
 
         // Decrypt and verify seal
         let seal: String = signer
             .nip44_decrypt(&gift_wrap.pubkey, &gift_wrap.content)
             .map_err(Error::crypto)?;
-        let seal: Event = parse_and_verify_seal(secp, seal)?;
+        let seal: Event = parse_and_verify_seal(seal)?;
 
         // Decrypt rumor
         let rumor: String = signer
@@ -124,13 +92,8 @@ impl UnwrappedGift {
     /// Unwrap Gift Wrap event
     ///
     /// Internally verify the `seal` event
-    pub async fn from_gift_wrap_with_ctx_async<C, T>(
-        secp: &Secp256k1<C>,
-        signer: &T,
-        gift_wrap: &Event,
-    ) -> Result<Self, Error>
+    pub async fn from_gift_wrap_async<T>(signer: &T, gift_wrap: &Event) -> Result<Self, Error>
     where
-        C: Verification,
         T: AsyncNip44,
     {
         // Check event kind
@@ -138,14 +101,14 @@ impl UnwrappedGift {
             return Err(not_gift_wrap());
         }
         // Authenticate the outer event before using its metadata or decrypting its content.
-        gift_wrap.verify_with_ctx(secp)?;
+        gift_wrap.verify()?;
 
         // Decrypt and verify seal
         let seal: String = signer
             .nip44_decrypt_async(&gift_wrap.pubkey, &gift_wrap.content)
             .await
             .map_err(Error::crypto)?;
-        let seal: Event = parse_and_verify_seal(secp, seal)?;
+        let seal: Event = parse_and_verify_seal(seal)?;
 
         // Decrypt rumor
         let rumor: String = signer
@@ -164,7 +127,7 @@ impl UnwrappedGift {
 /// ```rust,no_run
 /// # use nostr::prelude::*;
 /// # use nostr::nips::nip59::GiftWrapSealBuilder;
-/// # #[cfg(all(feature = "std", feature = "os-rng"))]
+/// # #[cfg(feature = "os-rng")]
 /// # fn main() -> Result<(), Box<dyn core::error::Error>> {
 /// let receiver = PublicKey::from_hex("<receiver-public-key>")?;
 /// let rumor = UnsignedEvent::from_json("<rumor-json>")?;
@@ -172,7 +135,7 @@ impl UnwrappedGift {
 /// let seal: Event = GiftWrapSealBuilder::new(rumor, receiver).finalize(&signer)?;
 /// # Ok(())
 /// # }
-/// # #[cfg(not(all(feature = "std", feature = "os-rng")))]
+/// # #[cfg(not(feature = "os-rng"))]
 /// # fn main() {}
 /// ```
 #[non_exhaustive]
@@ -196,7 +159,7 @@ impl GiftWrapSealBuilder {
     }
 }
 
-#[cfg(all(feature = "std", feature = "os-rng"))]
+#[cfg(feature = "os-rng")]
 impl<S> FinalizeEvent<S> for GiftWrapSealBuilder
 where
     S: GetPublicKey + SignEvent + Nip44,
@@ -218,7 +181,7 @@ where
     }
 }
 
-#[cfg(all(feature = "std", feature = "os-rng"))]
+#[cfg(feature = "os-rng")]
 impl<S> FinalizeEventAsync<S> for GiftWrapSealBuilder
 where
     S: AsyncGetPublicKey + AsyncSignEvent + AsyncNip44,
@@ -257,7 +220,7 @@ where
 /// ```rust,no_run
 /// # use nostr::prelude::*;
 /// # use nostr::nips::nip59::GiftWrapBuilder;
-/// # #[cfg(all(feature = "std", feature = "os-rng"))]
+/// # #[cfg(feature = "os-rng")]
 /// # fn main() -> Result<(), Box<dyn core::error::Error>> {
 /// let receiver = PublicKey::from_hex("<receiver-public-key>")?;
 /// let rumor = UnsignedEvent::from_json("<rumor-json>")?;
@@ -265,7 +228,7 @@ where
 /// let gift_wrap: Event = GiftWrapBuilder::new(receiver, rumor).finalize(&signer)?;
 /// # Ok(())
 /// # }
-/// # #[cfg(not(all(feature = "std", feature = "os-rng")))]
+/// # #[cfg(not(feature = "os-rng"))]
 /// # fn main() {}
 /// ```
 #[non_exhaustive]
@@ -317,7 +280,7 @@ impl GiftWrapBuilder {
     }
 }
 
-#[cfg(all(feature = "std", feature = "os-rng"))]
+#[cfg(feature = "os-rng")]
 impl<S> FinalizeEvent<S> for GiftWrapBuilder
 where
     S: GetPublicKey + SignEvent + Nip44,
@@ -330,7 +293,7 @@ where
     }
 }
 
-#[cfg(all(feature = "std", feature = "os-rng"))]
+#[cfg(feature = "os-rng")]
 impl<S> FinalizeEventAsync<S> for GiftWrapBuilder
 where
     S: AsyncGetPublicKey + AsyncSignEvent + AsyncNip44,
@@ -354,7 +317,7 @@ where
     }
 }
 
-#[cfg(all(feature = "std", feature = "os-rng"))]
+#[cfg(feature = "os-rng")]
 fn make_gift_wrap(
     seal: Event,
     receiver: PublicKey,
@@ -396,10 +359,7 @@ fn make_gift_wrap(
         .finalize(&keys)
 }
 
-fn parse_and_verify_seal<C>(secp: &Secp256k1<C>, seal: String) -> Result<Event, Error>
-where
-    C: Verification,
-{
+fn parse_and_verify_seal(seal: String) -> Result<Event, Error> {
     let seal: Event = Event::from_json(seal)?;
 
     if seal.kind != Kind::Seal {
@@ -413,7 +373,7 @@ where
         ));
     }
 
-    seal.verify_with_ctx(secp)?;
+    seal.verify()?;
 
     Ok(seal)
 }
@@ -454,14 +414,14 @@ where
     UnwrappedGift::from_gift_wrap_async(signer, gift_wrap).await
 }
 
-#[cfg(all(feature = "std", feature = "os-rng"))]
+#[cfg(feature = "os-rng")]
 fn build_seal(content: String) -> EventBuilder {
     EventBuilder::new(Kind::Seal)
         .content(content)
         .custom_created_at(tweaked_timestamp())
 }
 
-#[cfg(all(feature = "std", feature = "os-rng"))]
+#[cfg(feature = "os-rng")]
 fn tweaked_timestamp() -> Timestamp {
     let now: Timestamp = Timestamp::now();
 
@@ -472,7 +432,7 @@ fn tweaked_timestamp() -> Timestamp {
 }
 
 #[cfg(test)]
-#[cfg(all(feature = "std", feature = "os-rng"))]
+#[cfg(feature = "os-rng")]
 mod tests {
     use super::*;
     use crate::prelude::*;

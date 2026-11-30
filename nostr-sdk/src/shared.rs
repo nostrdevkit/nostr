@@ -170,7 +170,7 @@ mod tests {
             .finalize(&keys)
             .unwrap();
         let mut alternative_event: Event = event.clone();
-        alternative_event.sig = keys.sign_schnorr(event.id.as_bytes());
+        alternative_event.sig = keys.sign(event.id.as_bytes());
         assert_ne!(event.sig, alternative_event.sig);
         assert!(alternative_event.verify().is_ok());
 

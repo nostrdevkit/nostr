@@ -110,7 +110,7 @@ pub enum Nonce {
 
 /// Encrypt
 #[inline]
-#[cfg(all(feature = "std", feature = "os-rng"))]
+#[cfg(feature = "os-rng")]
 pub fn encrypt<T>(
     secret_key: &SecretKey,
     public_key: &PublicKey,
@@ -254,7 +254,7 @@ where
 }
 
 #[cfg(test)]
-#[cfg(all(feature = "std", feature = "os-rng"))]
+#[cfg(feature = "os-rng")]
 mod tests {
     use core::str::FromStr;
 

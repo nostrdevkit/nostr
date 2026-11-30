@@ -12,16 +12,15 @@ use core::fmt;
 use core::future::Future;
 use core::hash::{Hash, Hasher};
 use core::pin::Pin;
-#[cfg(feature = "std")]
 use core::str::FromStr;
 
-#[cfg(all(feature = "std", feature = "os-rng"))]
+#[cfg(feature = "os-rng")]
 use rand::rand_core::UnwrapErr;
-#[cfg(all(feature = "std", feature = "os-rng"))]
+#[cfg(feature = "os-rng")]
 use rand::rngs::SysRng;
 #[cfg(feature = "rand")]
 use rand::{CryptoRng, Rng};
-use secp256k1::{self, Keypair, Secp256k1, Signing, XOnlyPublicKey};
+use secp256k1::{self, Keypair, XOnlyPublicKey, schnorr};
 
 mod public_key;
 mod secret_key;
@@ -30,7 +29,7 @@ pub use self::public_key::*;
 pub use self::secret_key::*;
 use crate::error::Error;
 use crate::event::Signature;
-#[cfg(all(feature = "std", feature = "os-rng"))]
+#[cfg(feature = "os-rng")]
 use crate::event::{AsyncSignEvent, Event, EventId, SignEvent, UnsignedEvent};
 #[cfg(all(feature = "std", feature = "os-rng", feature = "nip04"))]
 use crate::nips::nip04::{AsyncNip04, Nip04};
@@ -38,8 +37,6 @@ use crate::nips::nip04::{AsyncNip04, Nip04};
 use crate::nips::nip44::{AsyncNip44, Nip44};
 #[cfg(feature = "rand")]
 use crate::util;
-#[cfg(feature = "std")]
-use crate::util::SECP256K1;
 
 /// Nostr keys
 #[derive(Clone)]
@@ -88,19 +85,8 @@ impl Keys {
     ///
     /// This method internally constructs the [`Keypair`] and derives the [`PublicKey`].
     #[inline]
-    #[cfg(feature = "std")]
     pub fn new(secret_key: SecretKey) -> Self {
-        Self::new_with_ctx(&SECP256K1, secret_key)
-    }
-
-    /// Construct from a secret key.
-    ///
-    /// This method internally constructs the [`Keypair`] and derives the [`PublicKey`].
-    pub fn new_with_ctx<C>(secp: &Secp256k1<C>, secret_key: SecretKey) -> Self
-    where
-        C: Signing,
-    {
-        let keypair: Keypair = Keypair::from_secret_key(secp, &secret_key);
+        let keypair: Keypair = Keypair::from_secret_key(&secret_key);
         let public_key: XOnlyPublicKey = XOnlyPublicKey::from_keypair(&keypair).0;
 
         Self {
@@ -114,21 +100,9 @@ impl Keys {
     ///
     /// Check [`SecretKey::parse`] to learn more about secret key parsing.
     #[inline]
-    #[cfg(feature = "std")]
     pub fn parse(secret_key: &str) -> Result<Self, Error> {
-        Self::parse_with_ctx(&SECP256K1, secret_key)
-    }
-
-    /// Parse secret key and construct keys.
-    ///
-    /// Check [`SecretKey::parse`] to learn more about secret key parsing.
-    #[inline]
-    pub fn parse_with_ctx<C>(secp: &Secp256k1<C>, secret_key: &str) -> Result<Self, Error>
-    where
-        C: Signing,
-    {
         let secret_key: SecretKey = SecretKey::parse(secret_key)?;
-        Ok(Self::new_with_ctx(secp, secret_key))
+        Ok(Self::new(secret_key))
     }
 
     /// Generate random keys
@@ -140,9 +114,9 @@ impl Keys {
     /// This internally construct a keypair, so for faster secret generation (i.e., for vanity pubkey mining),
     /// it's suggested to use [`SecretKey::generate`] instead.
     #[inline]
-    #[cfg(all(feature = "std", feature = "os-rng"))]
+    #[cfg(feature = "os-rng")]
     pub fn generate() -> Self {
-        Self::generate_with_rng(&SECP256K1, &mut UnwrapErr(SysRng))
+        Self::generate_with_rng(&mut UnwrapErr(SysRng))
     }
 
     /// Generate random keys
@@ -151,13 +125,12 @@ impl Keys {
     /// it's suggested to use [`SecretKey::generate_with_rng`] instead.
     #[inline]
     #[cfg(feature = "rand")]
-    pub fn generate_with_rng<C, R>(secp: &Secp256k1<C>, rng: &mut R) -> Self
+    pub fn generate_with_rng<R>(rng: &mut R) -> Self
     where
-        C: Signing,
         R: Rng + CryptoRng,
     {
         let secret_key: SecretKey = SecretKey::generate_with_rng(rng);
-        Self::new_with_ctx(secp, secret_key)
+        Self::new(secret_key)
     }
 
     /// Get public key
@@ -176,54 +149,41 @@ impl Keys {
     ///
     /// This method uses a random number generator that retrieves randomness from the operating system (see [`SysRng`]).
     #[inline]
-    #[cfg(all(feature = "std", feature = "os-rng"))]
-    pub fn sign_schnorr<T>(&self, message: T) -> Signature
+    #[cfg(feature = "os-rng")]
+    pub fn sign<T>(&self, message: T) -> Signature
     where
         T: AsRef<[u8]>,
     {
-        self.sign_schnorr_with_rng(&SECP256K1, message, &mut UnwrapErr(SysRng))
+        self.sign_with_rng(message, &mut UnwrapErr(SysRng))
     }
 
     /// Creates a schnorr signature of the message using a custom random number generation source.
     #[inline]
     #[cfg(feature = "rand")]
-    pub fn sign_schnorr_with_rng<C, T, R>(
-        &self,
-        secp: &Secp256k1<C>,
-        message: T,
-        rng: &mut R,
-    ) -> Signature
+    pub fn sign_with_rng<T, R>(&self, message: T, rng: &mut R) -> Signature
     where
-        C: Signing,
         T: AsRef<[u8]>,
         R: Rng + CryptoRng,
     {
         let aux: [u8; 32] = util::random_32_bytes(rng);
-        self.sign_schnorr_with_aux_rand(secp, message, &aux)
+        self.sign_with_aux_rand(message, &aux)
     }
 
     /// Creates a schnorr signature using the given auxiliary random data.
     #[inline]
-    pub fn sign_schnorr_with_aux_rand<C, T>(
-        &self,
-        secp: &Secp256k1<C>,
-        message: T,
-        aux: &[u8; 32],
-    ) -> Signature
+    pub fn sign_with_aux_rand<T>(&self, message: T, aux: &[u8; 32]) -> Signature
     where
-        C: Signing,
         T: AsRef<[u8]>,
     {
-        let sig = secp.sign_schnorr_with_aux_rand(message.as_ref(), &self.keypair, aux);
+        let sig = schnorr::sign_with_aux_rand(message.as_ref(), &self.keypair, aux);
         Signature::from_secp256k1(sig)
     }
 }
 
-#[cfg(feature = "std")]
 impl FromStr for Keys {
     type Err = Error;
 
-    /// Try to parse [Keys] from **secret key** `hex` or `bech32`
+    /// Try to parse [`Keys`] from **secret key** `hex` or `bech32`
     #[inline]
     fn from_str(secret_key: &str) -> Result<Self, Self::Err> {
         Self::parse(secret_key)
@@ -249,18 +209,18 @@ impl GetPublicKey for Keys {
     }
 }
 
-#[cfg(all(feature = "std", feature = "os-rng"))]
+#[cfg(feature = "os-rng")]
 impl SignEvent for Keys {
     type Error = Error;
 
     fn sign_event(&self, unsigned: UnsignedEvent) -> Result<Event, Self::Error> {
         let id: EventId = unsigned.id.unwrap_or_else(|| unsigned.compute_id());
-        let sig: Signature = self.sign_schnorr(id.as_bytes());
+        let sig: Signature = self.sign(id.as_bytes());
         unsigned.add_signature(sig)
     }
 }
 
-#[cfg(all(feature = "std", feature = "os-rng", feature = "nip04"))]
+#[cfg(all(feature = "os-rng", feature = "nip04"))]
 impl Nip04 for Keys {
     type Error = Error;
 
@@ -279,7 +239,7 @@ impl Nip04 for Keys {
     }
 }
 
-#[cfg(all(feature = "std", feature = "os-rng", feature = "nip44"))]
+#[cfg(all(feature = "os-rng", feature = "nip44"))]
 impl Nip44 for Keys {
     type Error = Error;
 
@@ -305,7 +265,7 @@ impl AsyncGetPublicKey for Keys {
     }
 }
 
-#[cfg(all(feature = "std", feature = "os-rng"))]
+#[cfg(feature = "os-rng")]
 impl AsyncSignEvent for Keys {
     type Error = Error;
 
@@ -317,7 +277,7 @@ impl AsyncSignEvent for Keys {
     }
 }
 
-#[cfg(all(feature = "std", feature = "os-rng", feature = "nip04"))]
+#[cfg(all(feature = "os-rng", feature = "nip04"))]
 impl AsyncNip04 for Keys {
     type Error = Error;
 
@@ -338,7 +298,7 @@ impl AsyncNip04 for Keys {
     }
 }
 
-#[cfg(all(feature = "std", feature = "os-rng", feature = "nip44"))]
+#[cfg(all(feature = "os-rng", feature = "nip44"))]
 impl AsyncNip44 for Keys {
     type Error = Error;
 
@@ -360,7 +320,6 @@ impl AsyncNip44 for Keys {
 }
 
 #[cfg(test)]
-#[cfg(feature = "std")]
 mod tests {
     use super::*;
     use crate::error::ErrorKind;
@@ -396,7 +355,7 @@ mod tests {
 }
 
 #[cfg(bench)]
-#[cfg(all(feature = "std", feature = "os-rng"))]
+#[cfg(feature = "os-rng")]
 mod benches {
     use test::{Bencher, black_box};
 

@@ -2,8 +2,6 @@
 // Copyright (c) 2023-2025 Rust Nostr Developers
 // Distributed under the MIT software license
 
-//! Secret key
-
 use alloc::string::String;
 use core::ops::{Deref, DerefMut};
 use core::str::FromStr;
@@ -74,8 +72,10 @@ impl SecretKey {
     /// Parse from `bytes`
     #[inline]
     pub fn from_slice(slice: &[u8]) -> Result<Self, Error> {
+        let bytes: [u8; Self::LEN] = slice.try_into().map_err(Error::malformed_display)?;
         Ok(Self {
-            inner: secp256k1::SecretKey::from_slice(slice).map_err(Error::malformed_display)?,
+            inner: secp256k1::SecretKey::from_secret_bytes(bytes)
+                .map_err(Error::malformed_display)?,
         })
     }
 
@@ -104,7 +104,7 @@ impl SecretKey {
         let mut data: [u8; Self::LEN] = util::random_32_bytes(rng);
 
         loop {
-            match secp256k1::SecretKey::from_byte_array(&data) {
+            match secp256k1::SecretKey::from_secret_bytes(data) {
                 Ok(secret_key) => return Self { inner: secret_key },
                 Err(_) => data = util::random_32_bytes(rng),
             }
@@ -114,13 +114,13 @@ impl SecretKey {
     /// Get secret key as `bytes`
     #[inline]
     pub fn as_secret_bytes(&self) -> &[u8] {
-        self.inner.as_ref()
+        self.inner.as_secret_bytes()
     }
 
     /// Get secret key as `bytes`
     #[inline]
     pub fn to_secret_bytes(&self) -> [u8; Self::LEN] {
-        self.inner.secret_bytes()
+        self.inner.to_secret_bytes()
     }
 
     /// Get secret key as `hex` string

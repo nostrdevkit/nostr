@@ -2,8 +2,6 @@
 // Copyright (c) 2023-2025 Rust Nostr Developers
 // Distributed under the MIT software license
 
-//! Public key
-
 use alloc::boxed::Box;
 use alloc::string::String;
 use core::any::Any;
@@ -16,7 +14,7 @@ use core::hash::{Hash, Hasher};
 use core::pin::Pin;
 use core::str::{self, FromStr};
 
-use secp256k1::{Secp256k1, Signing, XOnlyPublicKey};
+use secp256k1::XOnlyPublicKey;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use super::secret_key::SecretKey;
@@ -93,7 +91,7 @@ impl fmt::Display for PublicKey {
 impl From<XOnlyPublicKey> for PublicKey {
     fn from(inner: XOnlyPublicKey) -> Self {
         Self {
-            buf: inner.serialize(),
+            buf: inner.to_byte_array(),
         }
     }
 }
@@ -146,11 +144,8 @@ impl PublicKey {
     }
 
     /// Derive public key from [`SecretKey`].
-    pub fn from_secret_key<C>(secp: &Secp256k1<C>, secret_key: &SecretKey) -> Self
-    where
-        C: Signing,
-    {
-        let pk: secp256k1::PublicKey = secp256k1::PublicKey::from_secret_key(secp, secret_key);
+    pub fn from_secret_key(secret_key: &SecretKey) -> Self {
+        let pk: secp256k1::PublicKey = secp256k1::PublicKey::from_secret_key(secret_key);
         let (xonly, _): (XOnlyPublicKey, _) = pk.x_only_public_key();
         Self::from(xonly)
     }
@@ -184,7 +179,7 @@ impl PublicKey {
 
     /// Get the x-only public key
     pub fn xonly(&self) -> Result<XOnlyPublicKey, Error> {
-        XOnlyPublicKey::from_slice(self.as_bytes()).map_err(Error::invalid_display)
+        XOnlyPublicKey::from_byte_array(self.to_bytes()).map_err(Error::invalid_display)
     }
 }
 

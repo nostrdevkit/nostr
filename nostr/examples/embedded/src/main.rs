@@ -55,18 +55,16 @@ fn main() -> ! {
 
     unsafe { ALLOCATOR.init(cortex_m_rt::heap_start() as usize, HEAP_SIZE) }
 
-    let secp = Secp256k1::new();
-
     // Restore from bech32 secret key
     let secret_key =
         SecretKey::from_bech32("nsec1j4c6269y9w0q2er2xjw8sv2ehyrtfxq3jwgdlxj6qfn8z4gjsq5qfvfk99")
             .unwrap();
-    let keys = Keys::new_with_ctx(&secp, secret_key);
+    let keys = Keys::new(secret_key);
     hprintln!("Restored keys from bech32:");
     print_keys(&keys);
 
     // Generate new random keys
-    let keys = Keys::generate_with_rng(&secp, &mut FakeRng);
+    let keys = Keys::generate_with_rng(&mut FakeRng);
     hprintln!("\nRandom keys (using FakeRng):");
     print_keys(&keys);
 
