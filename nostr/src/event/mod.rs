@@ -233,7 +233,6 @@ impl Event {
     ///
     /// <https://github.com/nostr-protocol/nips/blob/master/40.md>
     #[inline]
-    #[cfg(feature = "std")]
     pub fn is_expired(&self) -> bool {
         let now: Timestamp = Timestamp::now();
         self.is_expired_at(now)
