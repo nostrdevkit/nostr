@@ -27,6 +27,12 @@
 
 -->
 
+## Unreleased
+
+### Fixed
+
+- Keep `:` in the identifier when parsing a `<kind>:<pubkey>:<identifier>` coordinate
+
 ## v0.45.8 - 2026/11/28
 
 ### Security
