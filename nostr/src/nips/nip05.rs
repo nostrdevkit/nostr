@@ -36,12 +36,12 @@ impl fmt::Display for Nip05Address {
 /// Check if a NIP-05 local-part is valid
 ///
 /// The allowed characters are the ones allowed by the NIP-05 specification:
-/// letters, digits, `-` and `_` (the `_` local-part is the root identifier).
+/// letters, digits, `-`, `_` and `.` (the `_` local-part is the root identifier).
 fn is_valid_name(name: &str) -> bool {
     !name.is_empty()
         && name
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.')
 }
 
 /// Check if a NIP-05 domain is a valid hostname
@@ -346,6 +346,7 @@ mod tests {
         assert!(Nip05Address::parse("alice@example.com").is_ok());
         assert!(Nip05Address::parse("yuki@sub.example.com").is_ok());
         assert!(Nip05Address::parse("alice-1_x@example.com").is_ok());
+        assert!(Nip05Address::parse("john.doe@example.com").is_ok());
 
         // Invalid names
         assert!(Nip05Address::parse("@example.com").is_err());
