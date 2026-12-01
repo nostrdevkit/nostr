@@ -86,7 +86,8 @@ impl Coordinate {
 
     /// Try to parse from `<kind>:<pubkey>:[<d-tag>]` format
     pub fn from_kpi_format(coordinate: &str) -> Result<Self, Error> {
-        let mut kpi = coordinate.split(':');
+        // The `d` tag is free text and may itself contain `:`, so only the first two are separators.
+        let mut kpi = coordinate.splitn(3, ':');
         match (kpi.next(), kpi.next(), kpi.next()) {
             (Some(kind_str), Some(public_key_str), Some(identifier)) => Ok(Self {
                 kind: Kind::from_str(kind_str)?,
@@ -607,6 +608,15 @@ mod tests {
             "30023:aa4fc8665f5696e33db7e1a572e3b0f5b3d615837b0f362dcb1c8068b098c7b4:";
         let coordinate: Coordinate = Coordinate::parse(coordinate).unwrap();
         assert!(coordinate.verify().is_err());
+    }
+
+    #[test]
+    fn test_parse_coordinate_with_colons_in_identifier() {
+        let coordinate: &str = "30023:aa4fc8665f5696e33db7e1a572e3b0f5b3d615837b0f362dcb1c8068b098c7b4:https://example.com:8080/post";
+        let parsed: Coordinate = Coordinate::parse(coordinate).unwrap();
+        assert_eq!(parsed.kind, Kind::LongFormTextNote);
+        assert_eq!(parsed.identifier, "https://example.com:8080/post");
+        assert_eq!(parsed.to_string(), coordinate);
     }
 
     #[test]
