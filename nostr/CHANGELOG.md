@@ -57,6 +57,7 @@
 ### Fixed
 
 - Keep `:` in the identifier when parsing a `<kind>:<pubkey>:<identifier>` coordinate
+- Allow `.` in the NIP-05 address local-part in `Nip05Address::parse`
 
 ### Performance
 
