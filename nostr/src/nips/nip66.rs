@@ -360,11 +360,13 @@ impl<'a> BoolTag<'a> {
     const NEGATION: &'static str = "!";
 
     fn parse(raw_value: &'a str) -> Self {
-        let (value, yes) = raw_value
-            .split_once(Self::NEGATION)
-            .map(|(_, r)| (r, false))
-            .unwrap_or_else(|| (raw_value, true));
-        Self { value, yes }
+        match raw_value.strip_prefix(Self::NEGATION) {
+            Some(value) => Self { value, yes: false },
+            None => Self {
+                value: raw_value,
+                yes: true,
+            },
+        }
     }
 
     fn to_string<T: fmt::Display>(value: T, yes: bool) -> String {
@@ -494,6 +496,17 @@ mod tests {
         );
         assert_eq!(parsed.to_tag(), Tag::parse(tag).unwrap());
 
+        let tag = ["R", "a!b"];
+        let parsed = Nip66Tag::parse(tag).unwrap();
+        assert_eq!(
+            parsed,
+            Nip66Tag::Requirement {
+                requirement: Requirement::Other("a!b".to_owned()),
+                is_required: true
+            }
+        );
+        assert_eq!(parsed.to_tag(), Tag::parse(tag).unwrap());
+
         let err = Nip66Tag::parse(["R"]).unwrap_err();
         assert_eq!(err.kind(), ErrorKind::Missing);
     }
@@ -536,6 +549,9 @@ mod tests {
 
         let err = Nip66Tag::parse(["k"]).unwrap_err();
         assert_eq!(err.kind(), ErrorKind::Missing);
+
+        // `!` only negates as a prefix
+        assert!(Nip66Tag::parse(["k", "1!2"]).is_err());
     }
 
     #[test]

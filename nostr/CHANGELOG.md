@@ -27,6 +27,12 @@
 
 -->
 
+## Unreleased
+
+### Fixed
+
+- Only treat a leading `!` as negation in NIP-66 `R` and `k` tags
+
 ## v0.45.9 - 2026/12/02
 
 ### Fixed
