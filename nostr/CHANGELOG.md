@@ -54,6 +54,10 @@
 - Add NIP-47 BIP321 methods `pay` and `receive` (https://github.com/nostrdevkit/nostr/pull/1465)
 - Add `nip67::EoseHint` and `RelayMessage::eose_with_hints` for NIP-67 EOSE messages (https://github.com/nostrdevkit/nostr/pull/1501)
 
+### Fixed
+
+- Only treat a leading `!` as negation in NIP-66 `R` and `k` tags
+
 ### Performance
 
 - Optimize `Filter::match_event`
