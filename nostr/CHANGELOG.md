@@ -54,11 +54,6 @@
 - Add NIP-47 BIP321 methods `pay` and `receive` (https://github.com/nostrdevkit/nostr/pull/1465)
 - Add `nip67::EoseHint` and `RelayMessage::eose_with_hints` for NIP-67 EOSE messages (https://github.com/nostrdevkit/nostr/pull/1501)
 
-### Fixed
-
-- Keep `:` in the identifier when parsing a `<kind>:<pubkey>:<identifier>` coordinate
-- Allow `.` in the NIP-05 address local-part in `Nip05Address::parse`
-
 ### Performance
 
 - Optimize `Filter::match_event`
@@ -66,6 +61,13 @@
 ### Security
 
 - Enforce max length for relay URLs in `RelayUrl::parse` (https://github.com/nostrdevkit/nostr/pull/1451)
+
+## v0.45.9 - 2026/12/02
+
+### Fixed
+
+- Keep `:` in the identifier when parsing a `<kind>:<pubkey>:<identifier>` coordinate
+- Allow `.` in the NIP-05 address local-part in `Nip05Address::parse`
 
 ## v0.45.8 - 2026/11/28
 
