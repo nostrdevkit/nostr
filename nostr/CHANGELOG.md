@@ -57,6 +57,7 @@
 ### Fixed
 
 - Only treat a leading `!` as negation in NIP-66 `R` and `k` tags
+- Strip the `refs/heads/` and `refs/tags/` prefix only once when parsing NIP-34 ref tags
 
 ### Performance
 
