@@ -206,23 +206,25 @@ impl_tag_codec_conversions! {
             SUBJECT => Ok(Self::Subject(take_string(&mut iter, "subject")?)),
             WEB => Ok(Self::Web(parse_url_list(iter)?)),
             RELAYS => Ok(Self::Relays(parse_relay_urls(iter)?)),
-            _ if kind.starts_with(REFS_HEADS) => {
-                let commit: S = iter.next().ok_or(missing_value("commit id"))?;
-                Ok(Self::RefHead {
-                    branch: kind.trim_start_matches(REFS_HEADS).to_string(),
-                    commit: Sha1Hash::from_str(commit.as_ref())
-                        .map_err(Error::malformed_display)?,
-                })
+            _ => {
+                if let Some(branch) = kind.strip_prefix(REFS_HEADS) {
+                    let commit: S = iter.next().ok_or(missing_value("commit id"))?;
+                    Ok(Self::RefHead {
+                        branch: branch.to_string(),
+                        commit: Sha1Hash::from_str(commit.as_ref())
+                            .map_err(Error::malformed_display)?,
+                    })
+                } else if let Some(name) = kind.strip_prefix(REFS_TAGS) {
+                    let commit: S = iter.next().ok_or(missing_value("commit id"))?;
+                    Ok(Self::RefTag {
+                        name: name.to_string(),
+                        commit: Sha1Hash::from_str(commit.as_ref())
+                            .map_err(Error::malformed_display)?,
+                    })
+                } else {
+                    Err(unknown_tag())
+                }
             }
-            _ if kind.starts_with(REFS_TAGS) => {
-                let commit: S = iter.next().ok_or(missing_value("commit id"))?;
-                Ok(Self::RefTag {
-                    name: kind.trim_start_matches(REFS_TAGS).to_string(),
-                    commit: Sha1Hash::from_str(commit.as_ref())
-                        .map_err(Error::malformed_display)?,
-                })
-            }
-            _ => Err(unknown_tag()),
         }
     }
 
@@ -843,6 +845,23 @@ mod tests {
 
         assert_eq!(parsed, Nip34Tag::Head(String::from("main")));
         assert_eq!(parsed.to_tag(), Tag::parse(tag).unwrap());
+    }
+
+    #[test]
+    fn test_ref_tags_strip_prefix_once() {
+        let commit = Sha1Hash::from_str("59429cfc6cb35b0a1ddace73b5a5c5ed57b8f5ca").unwrap();
+
+        let head = Nip34Tag::RefHead {
+            branch: String::from("refs/heads/main"),
+            commit,
+        };
+        assert_eq!(Nip34Tag::try_from(head.to_tag()).unwrap(), head);
+
+        let tag = Nip34Tag::RefTag {
+            name: String::from("refs/tags/v1"),
+            commit,
+        };
+        assert_eq!(Nip34Tag::try_from(tag.to_tag()).unwrap(), tag);
     }
 
     #[test]
