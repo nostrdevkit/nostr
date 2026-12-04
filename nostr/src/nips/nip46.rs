@@ -1189,7 +1189,7 @@ impl fmt::Display for NostrConnectUri {
                     }
 
                     query.push_str("secret=");
-                    query.push_str(secret);
+                    query.extend(byte_serialize(secret.as_bytes()));
                 }
 
                 if query.is_empty() {
@@ -1354,6 +1354,23 @@ mod test {
             .to_string(),
             uri
         );
+    }
+
+    #[test]
+    fn test_bunker_uri_secret_round_trip() {
+        let remote_signer_public_key =
+            PublicKey::parse("79dff8f82963424e0bb02708a22e44b4980893e3a4be0fa3cb60a43b946764e3")
+                .unwrap();
+        let relay_url = RelayUrl::parse("wss://relay.nsec.app").unwrap();
+        let uri = NostrConnectUri::Bunker {
+            remote_signer_public_key,
+            relays: vec![relay_url],
+            secret: Some(String::from("a+b&c=d")),
+        };
+
+        let parsed = NostrConnectUri::parse(uri.to_string()).unwrap();
+        assert_eq!(parsed.secret(), Some("a+b&c=d"));
+        assert_eq!(parsed, uri);
     }
 
     #[test]
