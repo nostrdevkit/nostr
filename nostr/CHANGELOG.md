@@ -54,11 +54,6 @@
 - Add NIP-47 BIP321 methods `pay` and `receive` (https://github.com/nostrdevkit/nostr/pull/1465)
 - Add `nip67::EoseHint` and `RelayMessage::eose_with_hints` for NIP-67 EOSE messages (https://github.com/nostrdevkit/nostr/pull/1501)
 
-### Fixed
-
-- Only treat a leading `!` as negation in NIP-66 `R` and `k` tags
-- Strip the `refs/heads/` and `refs/tags/` prefix only once when parsing NIP-34 ref tags
-
 ### Performance
 
 - Optimize `Filter::match_event`
@@ -66,6 +61,13 @@
 ### Security
 
 - Enforce max length for relay URLs in `RelayUrl::parse` (https://github.com/nostrdevkit/nostr/pull/1451)
+
+## v0.45.10 - 2026/12/04
+
+### Fixed
+
+- Only treat a leading `!` as negation in NIP-66 `R` and `k` tags
+- Strip the `refs/heads/` and `refs/tags/` prefix only once when parsing NIP-34 ref tags
 
 ## v0.45.9 - 2026/12/02
 
