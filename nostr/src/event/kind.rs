@@ -150,6 +150,7 @@ kind_variants! {
     BadgeDefinition => 30009, "Badge Definition", "<https://github.com/nostr-protocol/nips/blob/master/58.md>",
     Seal => 13, "Seal", "<https://github.com/nostr-protocol/nips/blob/master/59.md>",
     GiftWrap => 1059, "Gift Wrap", "<https://github.com/nostr-protocol/nips/blob/master/59.md>",
+    GiftWrapEphemeral => 21059, "Ephemeral Gift Wrap", "<https://github.com/nostr-protocol/nips/blob/master/59.md>",
     PrivateDirectMessage => 14, "Private Direct message", "<https://github.com/nostr-protocol/nips/blob/master/17.md>",
     SetStall => 30017, "Set stall", "<https://github.com/nostr-protocol/nips/blob/master/15.md>",
     SetProduct => 30018, "Set product", "<https://github.com/nostr-protocol/nips/blob/master/15.md>",
@@ -273,6 +274,12 @@ impl Kind {
     #[inline]
     pub fn is_addressable(&self) -> bool {
         ADDRESSABLE_RANGE.contains(&self.as_u16())
+    }
+
+    /// Returns `true` if matches [`Kind::GiftWrap`] or [`Kind::GiftWrapEphemeral`]
+    #[inline]
+    pub fn is_any_gift_wrap(&self) -> bool {
+        matches!(self, Self::GiftWrap | Self::GiftWrapEphemeral)
     }
 }
 

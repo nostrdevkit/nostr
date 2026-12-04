@@ -32,7 +32,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     while let Some(notification) = notifications.next().await {
         if let ClientNotification::Event { event, .. } = notification {
-            if event.kind == Kind::GiftWrap {
+            if event.kind.is_any_gift_wrap() {
                 let UnwrappedGift { rumor, .. } = UnwrappedGift::from_gift_wrap(&keys, &event)?;
                 println!("Rumor: {}", rumor.as_json());
             } else {

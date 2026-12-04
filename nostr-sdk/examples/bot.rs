@@ -35,9 +35,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     while let Some(notification) = notifications.next().await {
         if let ClientNotification::Event { event, .. } = notification {
-            if event.kind == Kind::GiftWrap {
+            if event.kind.is_any_gift_wrap() {
                 match UnwrappedGift::from_gift_wrap(&keys, &event) {
-                    Ok(UnwrappedGift { rumor, sender }) => {
+                    Ok(UnwrappedGift { rumor, sender, .. }) => {
                         if rumor.kind == Kind::PrivateDirectMessage {
                             let content: String = match rumor.content.as_str() {
                                 "/hello" => String::from("Hello, World!"),

@@ -246,7 +246,7 @@ async fn gossip_prepare_urls(
     is_nip17: bool,
 ) -> Result<HashSet<RelayUrl>, Error> {
     let is_contact_list: bool = event.kind == Kind::ContactList;
-    let is_gift_wrap: bool = event.kind == Kind::GiftWrap;
+    let is_gift_wrap: bool = event.kind.is_any_gift_wrap();
 
     // Get involved public keys and check what are up to date in the gossip graph and which ones require an update.
     let (public_keys, gossip_kinds): (BTreeSet<PublicKey>, &[GossipListKind]) = if is_gift_wrap {

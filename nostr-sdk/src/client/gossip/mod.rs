@@ -26,12 +26,15 @@ impl GossipFilterPattern {
 }
 
 /// Use both NIP-65 and NIP-17 if:
-/// - the `kinds` field contains the [`Kind::GiftWrap`];
+/// - the `kinds` field contains the [`Kind::GiftWrap`] or [`Kind::GiftWrapEphemeral`];
 /// - if it's set a `#p` tag and no kind is specified
 pub(super) fn find_filter_pattern(filter: &Filter) -> GossipFilterPattern {
     let (are_kinds_empty, has_gift_wrap_kind): (bool, bool) = match &filter.kinds {
         Some(kinds) if kinds.is_empty() => (true, false),
-        Some(kinds) => (false, kinds.contains(&Kind::GiftWrap)),
+        Some(kinds) => (
+            false,
+            kinds.contains(&Kind::GiftWrap) || kinds.contains(&Kind::GiftWrapEphemeral),
+        ),
         None => (true, false),
     };
     let has_p_tags: bool = filter

@@ -52,6 +52,7 @@ fn sender_mismatch() -> Error {
 }
 
 /// Unwrapped Gift Wrap (NIP59)
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct UnwrappedGift {
     /// The public key of the sender included in the `seal`
@@ -69,7 +70,7 @@ impl UnwrappedGift {
         T: Nip44,
     {
         // Check event kind
-        if gift_wrap.kind != Kind::GiftWrap {
+        if !gift_wrap.kind.is_any_gift_wrap() {
             return Err(not_gift_wrap());
         }
         // Authenticate the outer event before using its metadata or decrypting its content.
@@ -97,7 +98,7 @@ impl UnwrappedGift {
         T: AsyncNip44,
     {
         // Check event kind
-        if gift_wrap.kind != Kind::GiftWrap {
+        if !gift_wrap.kind.is_any_gift_wrap() {
             return Err(not_gift_wrap());
         }
         // Authenticate the outer event before using its metadata or decrypting its content.
@@ -241,7 +242,11 @@ pub struct GiftWrapBuilder {
     /// Extra tags to add to the event
     pub extra_tags: Vec<Tag>,
     /// NIP-40 expiration, relative to the gift wrap's `created_at`
+    ///
+    /// This will be ignored if the gift wrap is ephemeral.
     pub expiration: Option<Duration>,
+    /// Make an ephemeral gift wrap
+    pub ephemeral: bool,
 }
 
 impl GiftWrapBuilder {
@@ -253,6 +258,7 @@ impl GiftWrapBuilder {
             rumor,
             extra_tags: Vec::new(),
             expiration: None,
+            ephemeral: false,
         }
     }
 
@@ -273,9 +279,18 @@ impl GiftWrapBuilder {
     /// so it doesn't leak the real send time.
     /// `duration` should be greater than 2 days
     /// or it may created in an expired state.
+    ///
+    /// This will be ignored if the gift wrap is ephemeral.
     #[inline]
     pub fn expiration(mut self, duration: Duration) -> Self {
         self.expiration = Some(duration);
+        self
+    }
+
+    /// Makes an ephemeral gift wrap
+    #[inline]
+    pub fn ephemeral(mut self) -> Self {
+        self.ephemeral = true;
         self
     }
 }
@@ -289,7 +304,13 @@ where
 
     fn finalize(self, signer: &S) -> Result<Event, Self::Error> {
         let seal: Event = GiftWrapSealBuilder::new(self.rumor, self.receiver).finalize(signer)?;
-        make_gift_wrap(seal, self.receiver, self.extra_tags, self.expiration)
+        make_gift_wrap(
+            seal,
+            self.receiver,
+            self.extra_tags,
+            self.expiration,
+            self.ephemeral,
+        )
     }
 }
 
@@ -312,7 +333,13 @@ where
             let seal: Event = GiftWrapSealBuilder::new(self.rumor, self.receiver)
                 .finalize_async(signer)
                 .await?;
-            make_gift_wrap(seal, self.receiver, self.extra_tags, self.expiration)
+            make_gift_wrap(
+                seal,
+                self.receiver,
+                self.extra_tags,
+                self.expiration,
+                self.ephemeral,
+            )
         })
     }
 }
@@ -323,6 +350,7 @@ fn make_gift_wrap(
     receiver: PublicKey,
     extra_tags: Vec<Tag>,
     expiration: Option<Duration>,
+    ephemeral: bool,
 ) -> Result<Event, Error> {
     // Generate the random keys
     let keys: Keys = Keys::generate();
@@ -345,14 +373,20 @@ fn make_gift_wrap(
     // Use a tweaked timestamp to thwart time-analysis attacks
     let created_at: Timestamp = tweaked_timestamp();
 
-    // Anchor the NIP-40 expiration to the tweaked `created_at` so we don't
-    // leak the real creation time.
-    // `expiration - created_at` stays constant.
-    if let Some(duration) = expiration {
-        tags.push(Tag::expiration(created_at + duration));
-    }
+    let kind: Kind = if ephemeral {
+        Kind::GiftWrapEphemeral
+    } else {
+        // Anchor the NIP-40 expiration to the tweaked `created_at` so we don't
+        // leak the real creation time.
+        // `expiration - created_at` stays constant.
+        if let Some(duration) = expiration {
+            tags.push(Tag::expiration(created_at + duration));
+        }
 
-    EventBuilder::new(Kind::GiftWrap)
+        Kind::GiftWrap
+    };
+
+    EventBuilder::new(kind)
         .content(content)
         .tags(tags)
         .custom_created_at(created_at)
@@ -595,6 +629,47 @@ mod tests {
 
         assert_eq!(seal.kind, Kind::Seal);
         assert!(!seal.content.is_empty());
+    }
+
+    #[test]
+    fn test_make_gift_wrap() {
+        let sender_keys =
+            Keys::parse("6b911fd37cdf5c81d4c0adb1ab7fa822ed253ab0ad9aa18d77257c88b29b718e")
+                .unwrap();
+        let receiver_keys =
+            Keys::parse("7b911fd37cdf5c81d4c0adb1ab7fa822ed253ab0ad9aa18d77257c88b29b718e")
+                .unwrap();
+
+        let rumor: UnsignedEvent = EventBuilder::new(Kind::TextNote)
+            .content("Test")
+            .finalize_unsigned(sender_keys.public_key());
+
+        let event = GiftWrapBuilder::new(receiver_keys.public_key(), rumor)
+            .finalize(&sender_keys)
+            .unwrap();
+
+        assert_eq!(event.kind, Kind::GiftWrap);
+    }
+
+    #[test]
+    fn test_make_ephemeral_gift_wrap() {
+        let sender_keys =
+            Keys::parse("6b911fd37cdf5c81d4c0adb1ab7fa822ed253ab0ad9aa18d77257c88b29b718e")
+                .unwrap();
+        let receiver_keys =
+            Keys::parse("7b911fd37cdf5c81d4c0adb1ab7fa822ed253ab0ad9aa18d77257c88b29b718e")
+                .unwrap();
+
+        let rumor: UnsignedEvent = EventBuilder::new(Kind::TextNote)
+            .content("Test")
+            .finalize_unsigned(sender_keys.public_key());
+
+        let event = GiftWrapBuilder::new(receiver_keys.public_key(), rumor)
+            .ephemeral()
+            .finalize(&sender_keys)
+            .unwrap();
+
+        assert_eq!(event.kind, Kind::GiftWrapEphemeral);
     }
 
     #[tokio::test]

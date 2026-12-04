@@ -628,7 +628,7 @@ impl InnerLocalRelay {
                     .await;
                 }
 
-                if event.kind == Kind::GiftWrap {
+                if event.kind.is_any_gift_wrap() {
                     let mut pkeys = event.tags.public_keys();
                     // Ensure exactly one recipient public key: the first
                     // `next()` must return Some (key exists), and the second
@@ -1495,7 +1495,11 @@ impl InnerLocalRelay {
         let gift_wrap_filters = filters.into_iter().filter(|filter| {
             match &filter.kinds {
                 // The kinds are specified, but we must ensure that aren't empty, otherwise all events, including any possible gift wraps, will be returned.
-                Some(kinds) => kinds.is_empty() || kinds.contains(&Kind::GiftWrap),
+                Some(kinds) => {
+                    kinds.is_empty()
+                        || (kinds.contains(&Kind::GiftWrap)
+                            || kinds.contains(&Kind::GiftWrapEphemeral))
+                }
                 // No kinds specified, so we must require authentication, otherwise all events, including any possible gift wraps, will be returned.
                 None => true,
             }
