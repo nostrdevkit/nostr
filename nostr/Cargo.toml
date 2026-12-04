@@ -1,6 +1,6 @@
 [package]
 name = "nostr"
-version = "0.45.9"
+version = "0.45.10"
 edition.workspace = true
 description = "Rust implementation of the Nostr protocol."
 authors.workspace = true
