@@ -29,6 +29,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- Percent-encode the secret when serializing a `bunker://` URI
+
 ### Performance
 
 - Optimize `Filter::match_event`
