@@ -78,7 +78,6 @@ The following crate feature flags are available:
 | `os-rng`           |   No    | Enable OS Random Number Generator                             |
 | `pow-multi-thread` |   No    | Enable event POW mining using multi-threads                   |
 | `all-nips`         |   No    | Enable all NIPs                                               |
-| `nip03`            |   No    | Enable NIP-03: OpenTimestamps Attestations for Events         |
 | `nip04`            |   No    | Enable NIP-04: Encrypted Direct Message                       |
 | `nip44`            |   No    | Enable NIP-44: Encrypted Payloads (Versioned)                 |
 | `nip46`            |   No    | Enable NIP-46: Nostr Connect                                  |

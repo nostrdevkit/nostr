@@ -148,8 +148,6 @@ LLVM_PATH=$(brew --prefix llvm)
 AR="${LLVM_PATH}/bin/llvm-ar" CC="${LLVM_PATH}/bin/clang" cargo build --target wasm32-unknown-unknown
 ```
 
-NOTE: Currently `nip03` feature not support WASM.
-
 ## Changelog
 
 All notable changes to this library are documented in the [CHANGELOG.md](CHANGELOG.md).
