@@ -2,8 +2,8 @@
 
 use std::fmt;
 
-use bitcoin_hashes::sha256::Hash as Sha256Hash;
 use nostr::event::{EventBuilder, IntoEventBuilder, Kind, Tag};
+use nostr::prelude::Sha256Hash;
 use nostr::types::{Timestamp, Url};
 
 /// Represents the authorization data for accessing a Blossom server.

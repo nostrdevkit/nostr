@@ -8,19 +8,19 @@
 
 use alloc::vec::Vec;
 use core::fmt;
-use core::ops::{Deref, Range};
+use core::ops::Range;
 
-use bitcoin_hashes::hmac::{Hmac, HmacEngine};
-use bitcoin_hashes::sha256::{self, Hash as Sha256Hash};
-use bitcoin_hashes::{Hash, HashEngine};
 use chacha20::ChaCha20;
 use chacha20::cipher::{KeyIvInit, StreamCipher};
+use hkdf::{Hkdf, HmacImpl};
+use hmac::Hmac;
+use sha2::Sha256;
 use zeroize::Zeroizing;
 
 use crate::error::{Error, ErrorKind};
 use crate::key::{PublicKey, SecretKey};
+use crate::util;
 use crate::util::ct_eq::constant_time_eq;
-use crate::util::{self, hkdf};
 
 const VERSION_SIZE: usize = 1;
 const NONCE_SIZE: usize = 32;
@@ -147,8 +147,8 @@ impl MessageKeys {
 }
 
 /// NIP44 v2 Conversation Key
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct ConversationKey(Hmac<Sha256Hash>);
+#[derive(Clone, PartialEq, Eq)]
+pub struct ConversationKey(Zeroizing<[u8; 32]>);
 
 impl fmt::Debug for ConversationKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -156,26 +156,25 @@ impl fmt::Debug for ConversationKey {
     }
 }
 
-impl Deref for ConversationKey {
-    type Target = Hmac<Sha256Hash>;
-
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
 impl ConversationKey {
     /// Construct conversation key from 32-byte array
-    #[inline]
+    #[deprecated(since = "0.46.0", note = "Use from_byte_array instead")]
     pub fn new(bytes: [u8; 32]) -> Self {
-        Self(Hmac::from_byte_array(bytes))
+        Self::from_byte_array(bytes)
+    }
+
+    /// Construct conversation key from 32-byte array
+    #[inline]
+    pub fn from_byte_array(bytes: [u8; 32]) -> Self {
+        Self(Zeroizing::new(bytes))
     }
 
     /// Derive Conversation Key
     #[inline]
     pub fn derive(secret_key: &SecretKey, public_key: &PublicKey) -> Result<Self, Error> {
         let shared_key: Zeroizing<[u8; 32]> = util::generate_shared_key(secret_key, public_key)?;
-        Ok(Self(hkdf::extract(b"nip44-v2", shared_key.as_slice())))
+        let (prk, _) = Hkdf::<Sha256>::extract(Some(b"nip44-v2"), shared_key.as_slice());
+        Ok(Self::from_byte_array(prk.into()))
     }
 
     /// Compose Conversation Key from bytes
@@ -187,13 +186,13 @@ impl ConversationKey {
                 "conversation key must be 32 bytes long",
             )
         })?;
-        Ok(Self(Hmac::from_byte_array(bytes)))
+        Ok(Self::from_byte_array(bytes))
     }
 
     /// Get Conversation Key as bytes
     #[inline]
-    pub fn as_bytes(&self) -> &[u8] {
-        self.deref().as_byte_array()
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
     }
 }
 
@@ -242,9 +241,9 @@ pub fn encrypt_to_bytes_with_nonce(
     cipher.apply_keystream(ciphertext);
 
     // HMAC-SHA256 over nonce | ciphertext, both already contiguous in `payload`
-    let mut engine: HmacEngine<sha256::HashEngine> = HmacEngine::new(keys.auth());
-    engine.input(&payload[VERSION_SIZE..mac_start]);
-    let hmac: [u8; 32] = engine.finalize().to_byte_array();
+    let mut engine: Hmac<Sha256> = Hmac::new_from_slice(keys.auth());
+    engine.update(&payload[VERSION_SIZE..mac_start]);
+    let hmac: [u8; 32] = engine.finalize().into();
     payload[mac_start..].copy_from_slice(&hmac);
 
     Ok(payload)
@@ -284,10 +283,10 @@ pub fn decrypt_to_bytes(
     let keys: MessageKeys = get_message_keys(conversation_key, nonce);
 
     // Check HMAC-SHA256
-    let mut engine: HmacEngine<sha256::HashEngine> = HmacEngine::new(keys.auth());
-    engine.input(nonce);
-    engine.input(buffer);
-    let calculated_mac: [u8; HMAC_SIZE] = engine.finalize().to_byte_array();
+    let mut engine: Hmac<Sha256> = Hmac::new_from_slice(keys.auth());
+    engine.update(nonce);
+    engine.update(buffer);
+    let calculated_mac: [u8; HMAC_SIZE] = engine.finalize().into();
     if !constant_time_eq(mac, &calculated_mac) {
         return Err(ErrorV2::InvalidHmac.into());
     }
@@ -380,7 +379,10 @@ fn supported_allocation_size(len: u64) -> Result<usize, ErrorV2> {
 #[inline]
 fn get_message_keys(conversation_key: &ConversationKey, nonce: &[u8]) -> MessageKeys {
     let mut keys: [u8; MESSAGE_KEYS_SIZE] = [0u8; MESSAGE_KEYS_SIZE];
-    hkdf::expand_into(conversation_key.as_bytes(), nonce, &mut keys);
+    let hk: Hkdf<Sha256> =
+        Hkdf::from_prk(conversation_key.as_bytes()).expect("PRK should be large enough");
+    hk.expand(nonce, &mut keys)
+        .expect("76 bytes is a valid HKDF-expand output length");
     MessageKeys(keys)
 }
 
@@ -438,6 +440,7 @@ mod tests {
         Ok(padded)
     }
     use crate::nips::nip44;
+    use crate::prelude::Sha256Hash;
 
     const JSON_VECTORS: &str = include_str!("nip44.vectors.json");
 
@@ -532,8 +535,8 @@ mod tests {
             let computed_conversation_key = ConversationKey::derive(&sec1, &pub2).unwrap();
 
             assert_eq!(
-                conversation_key,
-                computed_conversation_key.to_byte_array(),
+                &conversation_key,
+                computed_conversation_key.as_bytes(),
                 "Conversation key failure on {}",
                 note
             );
@@ -750,10 +753,10 @@ mod tests {
         let ciphertext: Vec<u8> = vec![0u8; ciphertext_len];
 
         // Produce a valid MAC, as a legitimate conversation participant can do.
-        let mut engine: HmacEngine<sha256::HashEngine> = HmacEngine::new(keys.auth());
-        engine.input(&nonce);
-        engine.input(&ciphertext);
-        let mac: [u8; 32] = engine.finalize().to_byte_array();
+        let mut engine: Hmac<Sha256> = Hmac::new_from_slice(keys.auth());
+        engine.update(&nonce);
+        engine.update(&ciphertext);
+        let mac: [u8; 32] = engine.finalize().into();
 
         let mut payload: Vec<u8> = Vec::with_capacity(65 + ciphertext_len);
         payload.push(2); // NIP-44 v2
@@ -775,10 +778,10 @@ mod tests {
         let mut cipher = ChaCha20::new(&key, &iv);
         cipher.apply_keystream(&mut padded_plaintext);
 
-        let mut engine: HmacEngine<sha256::HashEngine> = HmacEngine::new(keys.auth());
-        engine.input(&nonce);
-        engine.input(&padded_plaintext);
-        let mac: [u8; 32] = engine.finalize().to_byte_array();
+        let mut engine: Hmac<Sha256> = Hmac::new_from_slice(keys.auth());
+        engine.update(&nonce);
+        engine.update(&padded_plaintext);
+        let mac: [u8; 32] = engine.finalize().into();
 
         let mut payload: Vec<u8> = Vec::with_capacity(65 + padded_plaintext.len());
         payload.push(2);
@@ -868,7 +871,7 @@ mod tests {
 
     #[test]
     fn test_encrypt_rejects_invalid_plaintext_len() {
-        let conversation_key = ConversationKey::new([0x42; 32]);
+        let conversation_key = ConversationKey::from_byte_array([0x42; 32]);
         let nonce: [u8; 32] = [0x11; 32];
 
         let err = encrypt_to_bytes_with_nonce(&conversation_key, b"", nonce).unwrap_err();
@@ -885,7 +888,7 @@ mod tests {
     /// pad-encrypt-append form it replaced.
     #[test]
     fn test_encrypt_matches_reference_construction() {
-        let conversation_key = ConversationKey::new([0x42; 32]);
+        let conversation_key = ConversationKey::from_byte_array([0x42; 32]);
         let nonce: [u8; 32] = [0x11; 32];
 
         for len in [
@@ -901,10 +904,10 @@ mod tests {
             let mut cipher = ChaCha20::new(&key, &iv);
             cipher.apply_keystream(&mut buffer);
 
-            let mut engine: HmacEngine<sha256::HashEngine> = HmacEngine::new(keys.auth());
-            engine.input(&nonce);
-            engine.input(&buffer);
-            let mac: [u8; 32] = engine.finalize().to_byte_array();
+            let mut engine: Hmac<Sha256> = Hmac::new_from_slice(keys.auth());
+            engine.update(&nonce);
+            engine.update(&buffer);
+            let mac: [u8; 32] = engine.finalize().into();
 
             let mut expected: Vec<u8> = vec![2];
             expected.extend_from_slice(&nonce);
@@ -977,7 +980,7 @@ mod tests {
             Err(ErrorV2::InvalidPadding)
         ));
 
-        let conversation_key = ConversationKey::new([0x42; 32]);
+        let conversation_key = ConversationKey::from_byte_array([0x42; 32]);
 
         let mut noncanonical = vec![0u8; MIN_CIPHERTEXT_SIZE];
         noncanonical[2..6].copy_from_slice(&1u32.to_be_bytes());

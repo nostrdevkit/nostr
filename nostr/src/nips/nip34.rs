@@ -13,8 +13,6 @@ use alloc::vec::Vec;
 use core::fmt;
 use core::str::FromStr;
 
-use bitcoin_hashes::sha1::Hash as Sha1Hash;
-
 use super::nip01::Coordinate;
 use super::nip22::Nip22Tag;
 use super::util::{
@@ -27,6 +25,7 @@ use crate::event::{
 use crate::key::PublicKey;
 use crate::types::url::Url;
 use crate::types::{RelayUrl, Timestamp};
+pub use crate::util::sha1::Sha1Hash;
 
 const EUC: &str = "euc";
 const APPLIED_AS_COMMITS: &str = "applied-as-commits";

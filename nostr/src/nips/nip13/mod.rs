@@ -168,10 +168,9 @@ pub mod tests {
     #[cfg(feature = "std")]
     use core::time::Duration;
 
-    use bitcoin_hashes::sha256::Hash as Sha256Hash;
-
     use super::*;
     use crate::prelude::*;
+    use crate::util::sha256::Sha256Hash;
 
     #[test]
     fn test_parse_nonce_tag() {

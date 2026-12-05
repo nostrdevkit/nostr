@@ -2,8 +2,8 @@ use alloc::string::String;
 use core::fmt;
 use core::str::{self, FromStr};
 
-use bitcoin_hashes::sha256;
 use serde::{Deserialize, Deserializer, Serialize};
+use sha2::{Digest, Sha256};
 
 use super::hex_decode;
 use crate::error::Error;
@@ -28,10 +28,12 @@ impl Sha256Hash {
         Ok(Self::from_byte_array(bytes))
     }
 
+    /// Hash a content
     #[inline]
-    pub(crate) fn hash(bytes: &[u8]) -> Self {
-        let hash: sha256::Hash = sha256::Hash::hash(bytes);
-        Self::from_byte_array(hash.to_byte_array())
+    pub fn hash(bytes: &[u8]) -> Self {
+        let mut hash: Sha256 = Sha256::new();
+        hash.update(bytes);
+        Self::from_byte_array(hash.finalize().into())
     }
 
     /// Get as bytes
@@ -80,6 +82,12 @@ impl FromStr for Sha256Hash {
     #[inline]
     fn from_str(hash: &str) -> Result<Self, Self::Err> {
         Self::from_hex(hash)
+    }
+}
+
+impl AsRef<[u8]> for Sha256Hash {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
     }
 }
 

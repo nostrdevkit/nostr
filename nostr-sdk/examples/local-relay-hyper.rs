@@ -7,8 +7,6 @@ use std::net::SocketAddr;
 use std::pin::Pin;
 
 use base64::prelude::*;
-use bitcoin_hashes::HashEngine;
-use bitcoin_hashes::sha1::Hash as Sha1Hash;
 use hyper::body::Incoming;
 use hyper::header::{CONNECTION, SEC_WEBSOCKET_ACCEPT, UPGRADE};
 use hyper::server::conn::http1;
@@ -16,6 +14,7 @@ use hyper::service::Service;
 use hyper::{Request, Response};
 use hyper_util::rt::TokioIo;
 use nostr_sdk::local_relay::LocalRelay;
+use sha1::{Digest, Sha1};
 use tokio::net::TcpListener;
 
 struct HttpServer {
@@ -32,10 +31,10 @@ pub fn derive_accept_key(request_key: &[u8]) -> String {
     // ... field is constructed by concatenating /key/ ...
     // ... with the string "258EAFA5-E914-47DA-95CA-C5AB0DC85B11" (RFC 6455)
     const WS_GUID: &[u8] = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
-    let mut engine = Sha1Hash::engine();
-    engine.input(request_key);
-    engine.input(WS_GUID);
-    let hash: Sha1Hash = Sha1Hash::from_engine(engine);
+    let mut engine = Sha1::new();
+    engine.update(request_key);
+    engine.update(WS_GUID);
+    let hash: [u8; 20] = engine.finalize().into();
     BASE64_STANDARD.encode(hash)
 }
 

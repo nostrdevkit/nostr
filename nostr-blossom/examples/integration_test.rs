@@ -2,7 +2,6 @@ use std::error::Error;
 use std::fs;
 use std::path::PathBuf;
 
-use bitcoin_hashes::sha256;
 use clap::Parser;
 use nostr::prelude::*;
 use nostr_blossom::prelude::*;
@@ -48,7 +47,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     };
 
     // Compute SHA256 hash of the blob data.
-    let blob_hash = sha256::Hash::hash(&data);
+    let blob_hash = Sha256Hash::hash(&data);
     let blob_hash_hex = blob_hash.to_string();
     println!("\nBlob SHA256: {}", blob_hash_hex);
 
@@ -81,7 +80,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     println!("\n[4] Downloading blob...");
 
     let downloaded_data: Vec<u8> = client.get_blob(blob_hash, None, None, Some(&keys)).await?;
-    let downloaded_hash = sha256::Hash::hash(&downloaded_data);
+    let downloaded_hash = Sha256Hash::hash(&downloaded_data);
     println!("Downloaded blob hash: {}", downloaded_hash);
     if downloaded_hash == blob_hash {
         println!("Downloaded blob hash matches the original.");

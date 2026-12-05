@@ -13,7 +13,6 @@ keywords = ["nostr", "blossom"]
 
 [dependencies]
 base64.workspace = true
-bitcoin_hashes.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 nostr = { workspace = true, features = ["std"] }
 opaquerr = { workspace = true, features = ["alloc"] }

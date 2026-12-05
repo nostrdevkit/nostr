@@ -1,7 +1,7 @@
 //! Client helpers for BUD-03 user server lists.
 
-use bitcoin_hashes::sha256::Hash as Sha256Hash;
 use nostr::event::Event;
+use nostr::prelude::Sha256Hash;
 use nostr::types::Url;
 
 /// Returns the ordered server URLs in a kind `10063` server-list event.

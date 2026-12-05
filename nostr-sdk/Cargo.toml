@@ -46,7 +46,6 @@ universal-time = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
 base64 = { workspace = true, features = ["std"] }
-bitcoin_hashes.workspace = true
 hyper = { version = "1.9", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 nostr = { path = "../nostr", default-features = false, features = ["all-nips"] }
@@ -55,6 +54,7 @@ nostr-lmdb = { path = "../database/nostr-lmdb", default-features = false }
 nostr-ndb = { path = "../database/nostr-ndb", default-features = false }
 nostr-memory = { path = "../database/nostr-memory", default-features = false }
 nostr-gossip-memory = { path = "../gossip/nostr-gossip-memory", default-features = false }
+sha1 = "0.11"
 tokio = { workspace = true, features = ["full"] }
 tracing-subscriber = { workspace = true, features = ["env-filter"] }
 

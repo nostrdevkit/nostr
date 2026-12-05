@@ -12,10 +12,9 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 
-use bitcoin_hashes::sha1::Hash as Sha1Hash;
-
 use crate::event::{EventBuilder, IntoEventBuilder, Kind, Tag};
 use crate::types::url::Url;
+pub use crate::util::sha1::Sha1Hash;
 
 /// Represents a file within a torrent.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]

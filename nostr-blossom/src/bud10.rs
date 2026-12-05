@@ -3,8 +3,8 @@
 use std::fmt;
 use std::str::FromStr;
 
-use bitcoin_hashes::sha256::Hash as Sha256Hash;
 use nostr::key::PublicKey;
+use nostr::prelude::Sha256Hash;
 use nostr::types::Url;
 
 use crate::error::{Error, ErrorKind};

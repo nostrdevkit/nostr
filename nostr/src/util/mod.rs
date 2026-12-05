@@ -14,9 +14,8 @@ use zeroize::Zeroizing;
 
 #[cfg(feature = "nip44")]
 pub(crate) mod ct_eq;
-#[cfg(feature = "nip44")]
-pub(crate) mod hkdf;
 mod json;
+pub(crate) mod sha1;
 pub(crate) mod sha256;
 
 #[cfg(feature = "nip47")]
