@@ -129,7 +129,7 @@ impl TagsMut {
             return;
         };
 
-        let Some(first_field) = self.fields.drain(entry.first_field as usize..).next() else {
+        let Some(first_field) = self.fields.drain(entry.first_field() as usize..).next() else {
             return;
         };
 

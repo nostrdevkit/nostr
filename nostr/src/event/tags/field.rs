@@ -11,8 +11,6 @@ pub(super) struct TagField {
 impl TagField {
     pub(super) const SIZE: usize = size_of::<Self>();
 
-    const _CHECK_SIZE: () = assert!(Self::SIZE == 8);
-
     #[inline]
     pub(super) fn new(start: u32, len: u32) -> Self {
         Self { start, len }

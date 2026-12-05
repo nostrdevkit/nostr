@@ -262,7 +262,7 @@ impl Tags {
 
         let entry: TagEntry = get_entry(bytes, index)?;
 
-        let n_fields: NonZeroUsize = entry.n_fields.try_into().ok()?;
+        let n_fields: NonZeroUsize = entry.n_fields()?;
 
         let tag_count: usize = self.tag_count();
         let field_count: usize = self.field_count();
@@ -270,7 +270,7 @@ impl Tags {
         let entities_bytes_len: usize = tag_count * TagEntry::SIZE;
         let fields_bytes_len: usize = field_count * TagField::SIZE;
 
-        let first_field_bytes_len: usize = entry.first_field as usize * TagField::SIZE;
+        let first_field_bytes_len: usize = entry.first_field() as usize * TagField::SIZE;
 
         let refs_at: usize = entities_bytes_len + first_field_bytes_len;
         let text_at: usize = entities_bytes_len + fields_bytes_len;
@@ -325,7 +325,7 @@ impl Tags {
 
                 for entry in entries_bytes.chunks_exact(TagEntry::SIZE) {
                     let entry: [u8; TagEntry::SIZE] = entry.try_into().expect("exact size");
-                    let entry: TagEntry = TagEntry::from_ne_bytes(entry).expect("valid entry");
+                    let entry: TagEntry = TagEntry::from_ne_bytes(entry);
                     entries.push(entry);
                 }
 
@@ -441,7 +441,7 @@ fn get_entry(bytes: &[u8], index: usize) -> Option<TagEntry> {
     let at: usize = TagEntry::SIZE * index;
     let word: &[u8] = bytes.get(at..at + TagEntry::SIZE)?;
     let word: [u8; TagEntry::SIZE] = word.try_into().ok()?;
-    TagEntry::from_ne_bytes(word)
+    Some(TagEntry::from_ne_bytes(word))
 }
 
 impl IntoIterator for Tags {

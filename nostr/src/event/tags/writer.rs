@@ -156,12 +156,7 @@ impl<'a> TagWriter<'a> {
                     return false;
                 };
 
-                let entry: TagEntry = TagEntry {
-                    first_field,
-                    n_fields,
-                };
-
-                tags.push_entry(entry);
+                tags.push_entry(TagEntry::new(first_field, n_fields));
 
                 true
             }
