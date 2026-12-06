@@ -284,7 +284,7 @@ struct EventIntermediate<'a> {
     pub created_at: Timestamp,
     pub kind: Kind,
     pub tags: Cow<'a, Tags>,
-    pub content: &'a str,
+    pub content: Cow<'a, str>,
     pub sig: Signature,
 }
 
@@ -296,7 +296,7 @@ impl<'a> From<&'a Event> for EventIntermediate<'a> {
             created_at: e.created_at,
             kind: e.kind,
             tags: Cow::Borrowed(&e.tags),
-            content: &e.content,
+            content: Cow::Borrowed(&e.content),
             sig: e.sig,
         }
     }
@@ -325,7 +325,7 @@ impl<'de> Deserialize<'de> for Event {
             created_at: inter.created_at,
             kind: inter.kind,
             tags: inter.tags.into_owned(),
-            content: inter.content.to_string(),
+            content: inter.content.into_owned(),
             sig: inter.sig,
         })
     }
