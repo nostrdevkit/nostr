@@ -32,6 +32,7 @@
 ### Fixed
 
 - Percent-encode the secret when serializing a `bunker://` URI
+- Split NIP-39 `platform:identity` at the first `:` so identities with a colon parse
 
 ### Performance
 

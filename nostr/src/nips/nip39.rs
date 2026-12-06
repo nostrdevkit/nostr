@@ -89,7 +89,7 @@ impl Identity {
         S2: Into<String>,
     {
         let i: &str = platform_iden.as_ref();
-        let (platform, ident) = i.rsplit_once(':').ok_or_else(invalid_identity)?;
+        let (platform, ident) = i.split_once(':').ok_or_else(invalid_identity)?;
 
         Ok(Self {
             platform: ExternalIdentity::from_str(platform)?,
@@ -182,6 +182,26 @@ mod tests {
                 proof: String::from("1619358434134196225"),
             })
         );
+    }
+
+    #[test]
+    fn test_identity_with_colon() {
+        let tag = [
+            "i",
+            "mastodon:example.com:8443/@semisol",
+            "109775066355589974",
+        ];
+        let parsed = Nip39Tag::parse(tag).unwrap();
+
+        assert_eq!(
+            parsed,
+            Nip39Tag::Identity(Identity {
+                platform: ExternalIdentity::Mastodon,
+                ident: String::from("example.com:8443/@semisol"),
+                proof: String::from("109775066355589974"),
+            })
+        );
+        assert_eq!(parsed.to_tag(), Tag::parse(tag).unwrap());
     }
 
     #[test]
