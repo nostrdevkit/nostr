@@ -250,7 +250,6 @@ impl Kind {
     pub fn is_replaceable(&self) -> bool {
         matches!(self, Kind::Metadata)
             || matches!(self, Kind::ContactList)
-            || matches!(self, Kind::ChannelMetadata)
             || REPLACEABLE_RANGE.contains(&self.as_u16())
     }
 
@@ -368,6 +367,13 @@ mod tests {
     fn test_kind_is_addressable() {
         assert!(Kind::Custom(32122).is_addressable());
         assert!(!Kind::TextNote.is_addressable());
+    }
+
+    #[test]
+    fn test_channel_metadata_is_regular() {
+        // NIP-01 lists 4 <= n < 45 as regular. NIP-28 keeps the latest kind 41 per `e` tag, not per pubkey.
+        assert!(!Kind::ChannelMetadata.is_replaceable());
+        assert!(Kind::ChannelMetadata.is_regular());
     }
 
     #[test]
