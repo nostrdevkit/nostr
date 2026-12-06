@@ -281,7 +281,7 @@ impl TryFrom<&Event> for Metadata {
 struct EventIntermediate<'a> {
     pub id: EventId,
     pub pubkey: PublicKey,
-    pub created_at: Cow<'a, Timestamp>,
+    pub created_at: Timestamp,
     pub kind: Kind,
     pub tags: Cow<'a, Tags>,
     pub content: Cow<'a, str>,
@@ -293,7 +293,7 @@ impl<'a> From<&'a Event> for EventIntermediate<'a> {
         Self {
             id: e.id,
             pubkey: e.pubkey,
-            created_at: Cow::Borrowed(&e.created_at),
+            created_at: e.created_at,
             kind: e.kind,
             tags: Cow::Borrowed(&e.tags),
             content: Cow::Borrowed(&e.content),
@@ -322,7 +322,7 @@ impl<'de> Deserialize<'de> for Event {
         Ok(Self {
             id: inter.id,
             pubkey: inter.pubkey,
-            created_at: inter.created_at.into_owned(),
+            created_at: inter.created_at,
             kind: inter.kind,
             tags: inter.tags.into_owned(),
             content: inter.content.into_owned(),
