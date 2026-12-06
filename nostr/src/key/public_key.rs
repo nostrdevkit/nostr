@@ -15,7 +15,7 @@ use core::pin::Pin;
 use core::str::{self, FromStr};
 
 use secp256k1::XOnlyPublicKey;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
 use super::secret_key::SecretKey;
 use crate::error::{Error, ErrorKind};
@@ -236,7 +236,7 @@ impl From<PublicKey> for Nip01Tag {
 impl Serialize for PublicKey {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
-        S: serde::Serializer,
+        S: Serializer,
     {
         let bytes: [u8; Self::LEN * 2] = self.to_hex_byte_array();
         // SAFETY: hex is a valid UTF-8
@@ -250,8 +250,8 @@ impl<'de> Deserialize<'de> for PublicKey {
     where
         D: Deserializer<'de>,
     {
-        let public_key: String = String::deserialize(deserializer)?;
-        Self::parse(&public_key).map_err(serde::de::Error::custom)
+        let public_key: &str = Deserialize::deserialize(deserializer)?;
+        Self::parse(public_key).map_err(de::Error::custom)
     }
 }
 

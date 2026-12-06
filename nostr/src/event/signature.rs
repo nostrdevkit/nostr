@@ -2,7 +2,7 @@ use alloc::string::String;
 use core::fmt;
 use core::str::{self, FromStr};
 
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
 use crate::error::{Error, ErrorKind};
 use crate::util;
@@ -21,6 +21,7 @@ impl Signature {
     }
 
     /// Parse from hex string
+    #[inline]
     pub fn from_hex(hex: &str) -> Result<Self, Error> {
         let bytes: [u8; LEN] = util::hex_decode(hex)?;
         Ok(Self::from_byte_array(bytes))
@@ -119,7 +120,7 @@ impl fmt::Display for Signature {
 impl Serialize for Signature {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
-        S: serde::Serializer,
+        S: Serializer,
     {
         let bytes: [u8; LEN * 2] = self.hex_byte_array();
         // SAFETY: hex is a valid UTF-8
@@ -133,7 +134,7 @@ impl<'de> Deserialize<'de> for Signature {
     where
         D: Deserializer<'de>,
     {
-        let id: String = String::deserialize(deserializer)?;
-        Self::from_hex(&id).map_err(serde::de::Error::custom)
+        let sig: &str = Deserialize::deserialize(deserializer)?;
+        Self::from_hex(sig).map_err(de::Error::custom)
     }
 }

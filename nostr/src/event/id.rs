@@ -9,7 +9,7 @@ use alloc::vec::Vec;
 use core::fmt;
 use core::str::{self, FromStr};
 
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
 use super::{Kind, TagWriter, Tags, TagsMut, WriteTag};
 use crate::error::{Error, ErrorKind};
@@ -222,7 +222,7 @@ impl Serialize for EventId {
     #[inline]
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
-        S: serde::Serializer,
+        S: Serializer,
     {
         self.0.serialize(serializer)
     }
@@ -233,8 +233,8 @@ impl<'de> Deserialize<'de> for EventId {
     where
         D: Deserializer<'de>,
     {
-        let id: String = String::deserialize(deserializer)?;
-        Self::parse(&id).map_err(serde::de::Error::custom)
+        let id: &str = Deserialize::deserialize(deserializer)?;
+        Self::parse(id).map_err(de::Error::custom)
     }
 }
 
