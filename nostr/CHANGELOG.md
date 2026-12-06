@@ -59,6 +59,7 @@
 
 - Percent-encode the secret when serializing a `bunker://` URI
 - Treat kind 41 (channel metadata) as regular instead of replaceable
+- Split NIP-39 `platform:identity` at the first `:` so identities with a colon parse
 
 ### Performance
 
