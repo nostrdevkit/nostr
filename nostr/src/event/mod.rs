@@ -7,7 +7,7 @@
 
 use alloc::borrow::Cow;
 use alloc::boxed::Box;
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use core::any::Any;
 use core::cmp::Ordering;
 use core::fmt;
