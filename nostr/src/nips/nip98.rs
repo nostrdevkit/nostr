@@ -115,6 +115,8 @@ pub enum HttpMethod {
     PUT,
     /// PATCH
     PATCH,
+    /// DELETE
+    DELETE,
 }
 
 impl fmt::Display for HttpMethod {
@@ -131,6 +133,7 @@ impl HttpMethod {
             Self::POST => "POST",
             Self::PUT => "PUT",
             Self::PATCH => "PATCH",
+            Self::DELETE => "DELETE",
         }
     }
 }
@@ -144,6 +147,7 @@ impl FromStr for HttpMethod {
             "POST" => Ok(Self::POST),
             "PUT" => Ok(Self::PUT),
             "PATCH" => Ok(Self::PATCH),
+            "DELETE" => Ok(Self::DELETE),
             _ => Err(unknown_method()),
         }
     }
@@ -449,6 +453,14 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(payload, Nip98Tag::Payload(payload_hash));
+    }
+
+    #[test]
+    fn test_nip98_delete_method() {
+        let tag = ["method", "DELETE"];
+        let parsed = Nip98Tag::parse(tag).unwrap();
+        assert_eq!(parsed, Nip98Tag::Method(HttpMethod::DELETE));
+        assert_eq!(parsed.into_raw(), tag);
     }
 
     #[test]
