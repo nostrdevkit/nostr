@@ -19,6 +19,7 @@ use crate::types::Url;
 
 const HASHTAG: &str = "#";
 const GEOHASH: &str = "geo:";
+const COUNTRY: &str = "iso3166:";
 const BOOK: &str = "isbn:";
 const PODCAST_FEED: &str = "podcast:guid:";
 const PODCAST_EPISODE: &str = "podcast:item:guid:";
@@ -37,6 +38,8 @@ pub enum ExternalContentId {
     Hashtag(String),
     /// Geohash
     Geohash(String),
+    /// ISO 3166 country or subdivision code
+    Country(String),
     /// Book
     Book(String),
     /// Podcast Feed
@@ -78,6 +81,8 @@ pub enum Nip73Kind {
     Book,
     /// Geohashes kind "geo"
     Geohash,
+    /// Countries kind "iso3166"
+    Country,
     /// Movies kind "isan"
     Movie,
     /// Papers kind "doi"
@@ -102,6 +107,7 @@ impl fmt::Display for Nip73Kind {
             Self::Url => f.write_str("web"),
             Self::Book => f.write_str("isbn"),
             Self::Geohash => f.write_str("geo"),
+            Self::Country => f.write_str("iso3166"),
             Self::Movie => f.write_str("isan"),
             Self::Paper => f.write_str("doi"),
             Self::Hashtag => HASHTAG.fmt(f),
@@ -120,6 +126,7 @@ impl fmt::Display for ExternalContentId {
             Self::Url(url) => url.fmt(f),
             Self::Hashtag(hashtag) => write!(f, "{HASHTAG}{hashtag}"),
             Self::Geohash(hash) => write!(f, "{GEOHASH}{hash}"),
+            Self::Country(code) => write!(f, "{COUNTRY}{code}"),
             Self::Book(id) => write!(f, "{BOOK}{id}"),
             Self::PodcastFeed(guid) => write!(f, "{PODCAST_FEED}{guid}"),
             Self::PodcastEpisode(guid) => write!(f, "{PODCAST_EPISODE}{guid}"),
@@ -166,6 +173,7 @@ impl FromStr for Nip73Kind {
             "web" => Ok(Self::Url),
             "isbn" => Ok(Self::Book),
             "geo" => Ok(Self::Geohash),
+            "iso3166" => Ok(Self::Country),
             "isan" => Ok(Self::Movie),
             "doi" => Ok(Self::Paper),
             HASHTAG => Ok(Self::Hashtag),
@@ -206,6 +214,10 @@ impl FromStr for ExternalContentId {
 
         if let Some(stripped) = content.strip_prefix(GEOHASH) {
             return Ok(Self::Geohash(stripped.to_string()));
+        }
+
+        if let Some(stripped) = content.strip_prefix(COUNTRY) {
+            return Ok(Self::Country(stripped.to_string()));
         }
 
         if let Some(stripped) = content.strip_prefix(BOOK) {
@@ -268,6 +280,7 @@ impl ExternalContentId {
             Self::Url(_) => Nip73Kind::Url,
             Self::Hashtag(_) => Nip73Kind::Hashtag,
             Self::Geohash(_) => Nip73Kind::Geohash,
+            Self::Country(_) => Nip73Kind::Country,
             Self::Book(_) => Nip73Kind::Book,
             Self::PodcastFeed(_) => Nip73Kind::PodcastFeed,
             Self::PodcastEpisode(_) => Nip73Kind::PodcastEpisode,
@@ -571,6 +584,25 @@ mod tests {
             }
         );
 
+        assert_eq!(parsed.into_raw(), tag);
+    }
+
+    #[test]
+    fn test_country() {
+        let tag = ["i", "iso3166:US-CA"];
+        let parsed = Nip73Tag::parse(tag).unwrap();
+        assert_eq!(
+            parsed,
+            Nip73Tag::ExternalContent {
+                content: ExternalContentId::Country("US-CA".to_string()),
+                hint: None
+            }
+        );
+        assert_eq!(parsed.into_raw(), tag);
+
+        let tag = ["k", "iso3166"];
+        let parsed = Nip73Tag::parse(tag).unwrap();
+        assert_eq!(parsed, Nip73Tag::Kind(Nip73Kind::Country));
         assert_eq!(parsed.into_raw(), tag);
     }
 

@@ -56,6 +56,7 @@
 - Add support for ephemeral gift wrap
 - Add `TagMut`, `TagsMut` and `TagRef`
 - Add `HttpMethod::DELETE` for NIP-98
+- Add NIP-73 `iso3166` country IDs
 
 ### Fixed
 
