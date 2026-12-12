@@ -106,6 +106,7 @@ pub struct CashuProof {
     /// Secret
     pub secret: String,
     /// C value
+    #[serde(rename = "C", alias = "c")]
     pub c: String,
 }
 
@@ -727,6 +728,13 @@ mod tests {
         assert_eq!(token_data.proofs.len(), 1);
         assert_eq!(token_data.proofs[0], proof);
         assert!(token_data.del.is_empty());
+    }
+
+    #[test]
+    fn test_cashu_proof_json() {
+        let json = r#"{"id":"005c2502034d4f12","amount":1,"secret":"z+zyxAVLRqN9lEjxuNPSyRJzEstbl69Jc1vtimvtkPg=","C":"0241d98a8197ef238a192d47edf191a9de78b657308937b4f7dd0aa53beae72c46"}"#;
+        let proof: CashuProof = serde_json::from_str(json).unwrap();
+        assert_eq!(serde_json::to_string(&proof).unwrap(), json);
     }
 
     #[test]
