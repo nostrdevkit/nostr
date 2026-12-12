@@ -33,6 +33,7 @@
 
 - Percent-encode the secret when serializing a `bunker://` URI
 - Split NIP-39 `platform:identity` at the first `:` so identities with a colon parse
+- Serialize the NIP-60 Cashu proof `C` field with an uppercase key
 
 ### Performance
 
