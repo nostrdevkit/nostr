@@ -164,7 +164,7 @@ impl NostrLmdb {
         NostrLmdbBuilder::new(path)
     }
 
-    /// Re-index the database.
+    /// Rebuild query indexes while preserving deletion and vanish trackers.
     #[inline]
     pub async fn reindex(&self) -> Result<(), Error> {
         Ok(self.db.reindex().await?)
