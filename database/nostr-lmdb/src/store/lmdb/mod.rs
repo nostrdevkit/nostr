@@ -416,13 +416,9 @@ impl Lmdb {
     }
 
     pub(crate) fn wipe(&self, txn: &mut RwTxn) -> Result<(), StoreError> {
-        // Wipe events
         self.events.clear(txn)?;
-
-        // Wipe indexes
         self.wipe_indexes(txn)?;
-
-        Ok(())
+        self.wipe_trackers(txn)
     }
 
     fn wipe_indexes(&self, txn: &mut RwTxn) -> Result<(), StoreError> {
@@ -433,6 +429,10 @@ impl Lmdb {
         self.kc_index.clear(txn)?;
         self.atc_index.clear(txn)?;
         self.ktc_index.clear(txn)?;
+        Ok(())
+    }
+
+    fn wipe_trackers(&self, txn: &mut RwTxn) -> Result<(), StoreError> {
         self.deleted_ids.clear(txn)?;
         self.deleted_ids_by_author.clear(txn)?;
         self.deleted_coordinates.clear(txn)?;
@@ -441,7 +441,6 @@ impl Lmdb {
     }
 
     pub(super) fn reindex(&self, txn: &mut RwTxn) -> Result<(), StoreError> {
-        // First, wipe all indexes
         self.wipe_indexes(txn)?;
 
         // Collect indexes
@@ -1774,6 +1773,111 @@ mod tests {
             txn.commit().unwrap();
         }
         assert_eq!(save_event(&lmdb, &unknown), SaveEventStatus::Success);
+    }
+
+    #[test]
+    fn test_reindex_preserves_trackers_and_rebuilds_indexes() {
+        let dir = TempDir::new().unwrap();
+        let lmdb = Lmdb::from_builder(NostrLmdbBuilder::new(dir.path())).unwrap();
+        let keys = Keys::generate();
+        let vanished = Keys::generate();
+        let known = EventBuilder::new(Kind::TextNote)
+            .content("known")
+            .finalize(&keys)
+            .unwrap();
+        let unknown = EventBuilder::new(Kind::TextNote)
+            .content("unknown")
+            .finalize(&keys)
+            .unwrap();
+        let metadata = EventBuilder::new(Kind::Metadata).finalize(&keys).unwrap();
+        let coordinate = Coordinate::new(Kind::Metadata, keys.public_key());
+        let unrelated = EventBuilder::new(Kind::TextNote)
+            .finalize(&Keys::generate())
+            .unwrap();
+        let deletion = EventBuilder::new(Kind::EventDeletion)
+            .tags([
+                Nip01Tag::event(known.id),
+                Nip01Tag::event(unknown.id),
+                Nip01Tag::coordinate(coordinate.clone()),
+            ])
+            .finalize(&keys)
+            .unwrap();
+        for event in [&known, &metadata, &unrelated, &deletion] {
+            assert_eq!(save_event(&lmdb, event), SaveEventStatus::Success);
+        }
+
+        {
+            let mut txn = lmdb.write_txn().unwrap();
+            lmdb.mark_pubkey_vanished(&mut txn, &vanished.public_key())
+                .unwrap();
+            lmdb.delete(&mut txn, Filter::new().id(deletion.id))
+                .unwrap();
+            // Force the author query to depend on rebuilding the index.
+            lmdb.ac_index.clear(&mut txn).unwrap();
+            lmdb.reindex(&mut txn).unwrap();
+            txn.commit().unwrap();
+        }
+        {
+            let txn = lmdb.read_txn().unwrap();
+            assert!(lmdb.is_deleted(&txn, &known.id).unwrap());
+            assert!(
+                lmdb.is_deleted_by_author(&txn, &unknown.id, &keys.public_key())
+                    .unwrap()
+            );
+            assert_eq!(
+                lmdb.when_is_coordinate_deleted(&txn, &coordinate).unwrap(),
+                Some(deletion.created_at)
+            );
+            assert!(
+                lmdb.is_pubkey_vanished(&txn, &vanished.public_key())
+                    .unwrap()
+            );
+            for filter in [
+                Filter::new().id(unrelated.id),
+                Filter::new().author(unrelated.pubkey),
+            ] {
+                let mut events = lmdb.query(&txn, filter).unwrap();
+                assert_eq!(events.next().unwrap().id, unrelated.id.as_bytes());
+                assert!(events.next().is_none());
+            }
+        }
+        assert_eq!(
+            save_event(&lmdb, &known),
+            SaveEventStatus::Rejected(RejectedReason::Deleted)
+        );
+        let note = EventBuilder::new(Kind::TextNote)
+            .finalize(&vanished)
+            .unwrap();
+        assert_eq!(
+            save_event(&lmdb, &note),
+            SaveEventStatus::Rejected(RejectedReason::Vanished)
+        );
+
+        let mut txn = lmdb.write_txn().unwrap();
+        lmdb.wipe(&mut txn).unwrap();
+        txn.commit().unwrap();
+        let txn = lmdb.read_txn().unwrap();
+        assert!(!lmdb.is_deleted(&txn, &known.id).unwrap());
+        assert!(
+            !lmdb
+                .is_deleted_by_author(&txn, &unknown.id, &keys.public_key())
+                .unwrap()
+        );
+        assert_eq!(
+            lmdb.when_is_coordinate_deleted(&txn, &coordinate).unwrap(),
+            None
+        );
+        assert!(
+            !lmdb
+                .is_pubkey_vanished(&txn, &vanished.public_key())
+                .unwrap()
+        );
+        assert!(
+            lmdb.query(&txn, Filter::new().id(unrelated.id))
+                .unwrap()
+                .next()
+                .is_none()
+        );
     }
 
     #[test]
