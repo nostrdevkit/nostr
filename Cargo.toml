@@ -45,7 +45,7 @@ atomic-destructor = { version = "0.3", default-features = false }
 base64 = { version = "0.22", default-features = false }
 bitcoin_hashes = { version = "1.1", default-features = false }
 btreecap = "0.1"
-faster-hex = { version = "0.10", default-features = false }
+faster-hex = { version = ">=0.10.0, <2.2.0", default-features = false }
 lru = { version = "0.18", default-features = false }
 negentropy = { version = "0.5", default-features = false }
 nostr = { version = "0.45", path = "./nostr", default-features = false }
