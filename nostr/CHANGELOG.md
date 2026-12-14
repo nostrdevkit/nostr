@@ -60,19 +60,27 @@
 
 ### Fixed
 
-- Percent-encode the secret when serializing a `bunker://` URI
 - Treat kind 41 (channel metadata) as regular instead of replaceable
+
+### Performance
+
+- Reduce tags allocations
+
+### Security
+
+- Enforce max length for relay URLs in `RelayUrl::parse` (https://github.com/nostrdevkit/nostr/pull/1451)
+
+## v0.45.11 - 2026/12/14
+
+### Fixed
+
+- Percent-encode the secret when serializing a `bunker://` URI
 - Split NIP-39 `platform:identity` at the first `:` so identities with a colon parse
 - Serialize the NIP-60 Cashu proof `C` field with an uppercase key
 
 ### Performance
 
 - Optimize `Filter::match_event`
-- Reduce tags allocations
-
-### Security
-
-- Enforce max length for relay URLs in `RelayUrl::parse` (https://github.com/nostrdevkit/nostr/pull/1451)
 
 ## v0.45.10 - 2026/12/04
 
