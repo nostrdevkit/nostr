@@ -32,7 +32,12 @@
 ### Fixed
 
 - Reject deleted events
-- `NostrLmdb::reindex` now preserves NIP-09 and NIP-62 trackers. `wipe` still clears them.
+
+## v0.45.4 - 2026/12/14
+
+### Fixed
+
+- `NostrLmdb::reindex` now preserves NIP-09 and NIP-62 trackers
 
 ## v0.45.3 - 2026/09/11
 
