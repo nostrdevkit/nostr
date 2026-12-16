@@ -27,6 +27,12 @@
 
 -->
 
+## Unreleased
+
+### Fixed
+
+- Use the expiration set on a NIP-60 `QuoteEvent` instead of always expiring it in 14 days
+
 ## v0.45.11 - 2026/12/14
 
 ### Fixed
