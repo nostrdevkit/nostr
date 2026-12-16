@@ -598,6 +598,9 @@ impl QuoteEvent {
         Ok(PreparedQuoteEvent {
             content: self.to_encrypted_content(secret_key, public_key)?,
             mint: self.mint.clone(),
+            expiration: self
+                .expiration
+                .unwrap_or_else(|| Timestamp::now() + 14 * 24 * 60 * 60),
         })
     }
 }
@@ -663,16 +666,16 @@ impl IntoEventBuilder for PreparedSpendingHistoryEvent {
 pub struct PreparedQuoteEvent {
     content: String,
     mint: Url,
+    expiration: Timestamp,
 }
 
 #[cfg(all(feature = "std", feature = "os-rng"))]
 impl IntoEventBuilder for PreparedQuoteEvent {
     fn into_event_builder(self) -> EventBuilder {
-        let expiration = Timestamp::now() + 14 * 24 * 60 * 60;
         EventBuilder::new(Kind::CashuWalletQuote)
             .content(self.content)
             .tag([MINT, self.mint.as_str()])
-            .tag(Nip40Tag::Expiration(expiration))
+            .tag(Nip40Tag::Expiration(self.expiration))
     }
 }
 
@@ -826,6 +829,24 @@ mod tests {
             WalletEvent::from_wallet_event(keys.secret_key(), &public_key, &event).unwrap();
 
         assert_eq!(decoded, wallet);
+    }
+
+    #[test]
+    #[cfg(all(feature = "std", feature = "os-rng"))]
+    fn prepared_quote_keeps_expiration() {
+        let keys = Keys::generate();
+        let quote = QuoteEvent::new("quote-id", Url::parse("https://mint.example.com").unwrap())
+            .expiration(Timestamp::from(1_700_000_000));
+
+        let event = quote
+            .prepare(keys.secret_key(), &keys.public_key())
+            .unwrap()
+            .finalize(&keys)
+            .unwrap();
+        let decoded =
+            QuoteEvent::from_quote_event(keys.secret_key(), &keys.public_key(), &event).unwrap();
+
+        assert_eq!(decoded, quote);
     }
 
     #[test]
