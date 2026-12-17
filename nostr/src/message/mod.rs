@@ -4,7 +4,7 @@
 
 //! Messages
 
-use alloc::string::String;
+use alloc::boxed::Box;
 use core::fmt;
 
 #[cfg(feature = "rand")]
@@ -25,14 +25,14 @@ use crate::util;
 
 /// Subscription ID
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct SubscriptionId(String);
+pub struct SubscriptionId(Box<str>); // Use a Box here instead of String (16 bytes vs 24 bytes in memory)
 
 impl SubscriptionId {
     /// Create new [`SubscriptionId`]
     #[inline]
     pub fn new<S>(id: S) -> Self
     where
-        S: Into<String>,
+        S: Into<Box<str>>,
     {
         Self(id.into())
     }
@@ -82,17 +82,22 @@ impl<'de> Deserialize<'de> for SubscriptionId {
     where
         D: Deserializer<'de>,
     {
-        let id: String = String::deserialize(deserializer)?;
+        let id: Box<str> = Box::deserialize(deserializer)?;
         Ok(Self::new(id))
     }
 }
 
 #[cfg(test)]
-#[cfg(all(feature = "std", feature = "os-rng"))]
 mod tests {
     use super::*;
 
     #[test]
+    fn test_subscription_id_size() {
+        assert_eq!(size_of::<SubscriptionId>(), 16);
+    }
+
+    #[test]
+    #[cfg(all(feature = "std", feature = "os-rng"))]
     fn test_generate_subscription_id() {
         let id = SubscriptionId::generate();
         assert_eq!(id.as_str().len(), 32);
