@@ -668,7 +668,7 @@ impl LiveEvent {
 impl IntoEventBuilder for LiveEvent {
     fn into_event_builder(self) -> EventBuilder {
         let LiveEvent {
-            kind: _,
+            kind,
             id,
             room,
             space,
@@ -695,7 +695,7 @@ impl IntoEventBuilder for LiveEvent {
             hand,
         } = self;
 
-        let mut builder: EventBuilder = EventBuilder::new(Kind::LiveEvent);
+        let mut builder: EventBuilder = EventBuilder::new(kind);
 
         builder.tags.reserve(
             6 + hashtags.len()
@@ -999,6 +999,7 @@ mod tests {
         assert_eq!(live_event.total_participants, Some(180));
         assert_eq!(live_event.current_participants, Some(175));
         assert_eq!(live_event.speakers.len(), 1);
+        assert_eq!(live_event.into_event_builder().kind, Kind::Custom(30313));
     }
 
     #[test]
