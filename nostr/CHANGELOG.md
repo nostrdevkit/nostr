@@ -62,6 +62,7 @@
 
 - Treat kind 41 (channel metadata) as regular instead of replaceable
 - Use the expiration set on a NIP-60 `QuoteEvent` instead of always expiring it in 14 days
+- Keep the kind of a NIP-53 `LiveEvent` when building it instead of always using kind 30311
 
 ### Performance
 
