@@ -624,8 +624,9 @@ impl LiveEvent {
 
 impl IntoEventBuilder for LiveEvent {
     fn into_event_builder(self) -> EventBuilder {
+        let kind: Kind = self.kind;
         let tags: Vec<Tag> = self.into();
-        EventBuilder::new(Kind::LiveEvent, "").tags(tags)
+        EventBuilder::new(kind, "").tags(tags)
     }
 }
 
@@ -955,6 +956,7 @@ mod tests {
         assert_eq!(live_event.total_participants, Some(180));
         assert_eq!(live_event.current_participants, Some(175));
         assert_eq!(live_event.speakers.len(), 1);
+        assert_eq!(live_event.into_event_builder().kind, Kind::Custom(30313));
     }
 
     #[test]
