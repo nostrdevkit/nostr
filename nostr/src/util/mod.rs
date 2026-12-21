@@ -21,7 +21,7 @@ pub(crate) mod sha256;
 #[cfg(feature = "nip47")]
 pub(crate) use self::json::parse_json_from_value;
 pub(crate) use self::json::{impl_json_methods, parse_json};
-use crate::error::Error;
+use crate::error::{Error, ErrorKind};
 #[cfg(any(feature = "nip04", feature = "nip44"))]
 use crate::key::{PublicKey, SecretKey};
 
@@ -55,6 +55,14 @@ where
 
 #[inline]
 pub(crate) fn hex_decode<const SIZE: usize>(hex: &str) -> Result<[u8; SIZE], Error> {
+    // Depending on its version, `faster-hex` accepts a longer or a shorter input.
+    if hex.len() != SIZE * 2 {
+        return Err(Error::with_static_message(
+            ErrorKind::Malformed,
+            "invalid hex length",
+        ));
+    }
+
     let mut bytes: [u8; SIZE] = [0u8; SIZE];
     faster_hex::hex_decode(hex.as_bytes(), &mut bytes).map_err(Error::malformed_display)?;
     Ok(bytes)
@@ -85,4 +93,32 @@ pub(crate) fn generate_shared_key(
     shared_key.copy_from_slice(&ssp[..32]);
 
     Ok(shared_key)
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::string::String;
+
+    use super::*;
+
+    #[test]
+    fn test_hex_decode() {
+        assert_eq!(hex_decode::<2>("ab01").unwrap(), [0xab, 0x01]);
+        assert_eq!(hex_decode::<2>("AB01").unwrap(), [0xab, 0x01]);
+    }
+
+    #[test]
+    fn test_hex_decode_invalid_length() {
+        for len in [0, 1, 2, 62, 63, 65, 66, 128] {
+            let hex: String = "a".repeat(len);
+            let err: Error = hex_decode::<32>(&hex).unwrap_err();
+            assert_eq!(err.kind(), ErrorKind::Malformed, "length {len}");
+        }
+    }
+
+    #[test]
+    fn test_hex_decode_invalid_char() {
+        let err: Error = hex_decode::<2>("ab0g").unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::Malformed);
+    }
 }
