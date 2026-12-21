@@ -2517,4 +2517,143 @@ mod tests {
             GiftWrapQueryAccess::Forbidden
         );
     }
+
+    #[derive(Debug)]
+    struct OwnEventsOnly;
+
+    impl QueryPolicy for OwnEventsOnly {
+        fn admit_query<'a>(
+            &'a self,
+            query: &'a mut Filter,
+            ctx: PolicyContext<'a>,
+        ) -> Pin<Box<dyn Future<Output = QueryPolicyResult> + Send + 'a>> {
+            Box::pin(async move {
+                match ctx.authenticated_public_key() {
+                    Some(public_key) => {
+                        *query = query.clone().author(*public_key);
+                        QueryPolicyResult::Accept
+                    }
+                    None => QueryPolicyResult::reject(
+                        MachineReadablePrefix::AuthRequired,
+                        "authenticate first",
+                    ),
+                }
+            })
+        }
+    }
+
+    #[derive(Debug)]
+    struct AuthenticatedWrites {
+        expected_addr: SocketAddr,
+    }
+
+    impl WritePolicy for AuthenticatedWrites {
+        fn admit_event<'a>(
+            &'a self,
+            _event: &'a Event,
+            ctx: PolicyContext<'a>,
+        ) -> Pin<Box<dyn Future<Output = WritePolicyResult> + Send + 'a>> {
+            Box::pin(async move {
+                assert_eq!(ctx.addr(), &self.expected_addr);
+                match ctx.authenticated_public_key() {
+                    Some(_) => WritePolicyResult::Accept,
+                    None => WritePolicyResult::reject(
+                        MachineReadablePrefix::AuthRequired,
+                        "authenticate first",
+                    ),
+                }
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn query_policy_sees_the_authenticated_public_key() {
+        let relay = InnerLocalRelay::new(LocalRelayBuilder::default().query_policy(OwnEventsOnly));
+        let public_key = Keys::generate().public_key();
+        let (server_stream, client_stream) = tokio::io::duplex(16 * 1024);
+        let server = WebSocketStream::from_raw_socket(server_stream, Role::Server, None).await;
+        let mut client = WebSocketStream::from_raw_socket(client_stream, Role::Client, None).await;
+        let (mut server_tx, _) = server.split();
+        let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
+        let id = SubscriptionId::new("mine");
+        let req = || ClientMessage::Req {
+            subscription_id: Cow::Owned(id.clone()),
+            filters: vec![Cow::Owned(Filter::new().kind(Kind::TextNote))],
+        };
+
+        let mut anonymous = session(None);
+        relay
+            .handle_client_msg(&mut anonymous, &mut server_tx, req(), &addr, 0)
+            .await
+            .unwrap();
+        assert!(matches!(
+            RelayMessage::from_json(next_frame(&mut client).await.as_bytes()).unwrap(),
+            RelayMessage::Auth { challenge } if anonymous.nip42.challenges.contains(challenge.as_ref())
+        ));
+        assert!(matches!(
+            RelayMessage::from_json(next_frame(&mut client).await.as_bytes()).unwrap(),
+            RelayMessage::Closed { message, .. } if message == "auth-required: authenticate first"
+        ));
+        assert!(anonymous.subscriptions.is_empty());
+
+        let mut authenticated = session(Some(public_key));
+        relay
+            .handle_client_msg(&mut authenticated, &mut server_tx, req(), &addr, 0)
+            .await
+            .unwrap();
+        assert!(matches!(
+            RelayMessage::from_json(next_frame(&mut client).await.as_bytes()).unwrap(),
+            RelayMessage::EndOfStoredEvents { .. }
+        ));
+        let filters = &authenticated.subscriptions[&id].filters;
+        assert_eq!(filters[0].authors, Some(BTreeSet::from([public_key])));
+    }
+
+    #[tokio::test]
+    async fn write_policy_sees_the_authenticated_public_key_and_address() {
+        let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 1234);
+        let relay = InnerLocalRelay::new(LocalRelayBuilder::default().write_policy(
+            AuthenticatedWrites {
+                expected_addr: addr,
+            },
+        ));
+        // Saving broadcasts the event, which fails without a live session.
+        let _live = relay.new_event.subscribe();
+        let keys = Keys::generate();
+        let (server_stream, client_stream) = tokio::io::duplex(16 * 1024);
+        let server = WebSocketStream::from_raw_socket(server_stream, Role::Server, None).await;
+        let mut client = WebSocketStream::from_raw_socket(client_stream, Role::Client, None).await;
+        let (mut server_tx, _) = server.split();
+        let event = EventBuilder::new(Kind::TextNote)
+            .content("mine")
+            .finalize(&keys)
+            .unwrap();
+        let message_size = event.as_json().len() + 10;
+
+        for (public_key, accepted) in [(None, false), (Some(keys.public_key()), true)] {
+            let mut session = session(public_key);
+            relay
+                .handle_client_msg(
+                    &mut session,
+                    &mut server_tx,
+                    ClientMessage::Event(Cow::Owned(event.clone())),
+                    &addr,
+                    message_size,
+                )
+                .await
+                .unwrap();
+            if !accepted {
+                assert!(matches!(
+                    RelayMessage::from_json(next_frame(&mut client).await.as_bytes()).unwrap(),
+                    RelayMessage::Auth { .. }
+                ));
+            }
+            assert!(matches!(
+                RelayMessage::from_json(next_frame(&mut client).await.as_bytes()).unwrap(),
+                RelayMessage::Ok { status, message, .. }
+                    if status == accepted
+                        && (accepted || message == "auth-required: authenticate first")
+            ));
+        }
+    }
 }
