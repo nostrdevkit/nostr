@@ -1173,6 +1173,14 @@ impl Lmdb {
         coordinate: &Coordinate,
         when: Timestamp,
     ) -> Result<(), StoreError> {
+        // Deletions can arrive in any order: keep the most recent date
+        if self
+            .when_is_coordinate_deleted(txn, coordinate)?
+            .is_some_and(|deleted_at| deleted_at >= when)
+        {
+            return Ok(());
+        }
+
         let key: Vec<u8> = index::make_coordinate_index_key(coordinate);
         self.deleted_coordinates.put(txn, &key, &when.as_secs())?;
         Ok(())

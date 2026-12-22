@@ -424,6 +424,46 @@ macro_rules! database_unit_tests {
         }
 
         #[tokio::test]
+        async fn test_coordinate_deleted_twice_keeps_latest_date() {
+            // The deletions can arrive in any order
+            for deletion_dates in [[1000, 3000], [3000, 1000]] {
+                let store: $store_type = $setup_fn().await;
+                let keys = Keys::generate();
+                let coordinate = Coordinate::new(Kind::from(32121), keys.public_key()).identifier("test-id");
+
+                for date in deletion_dates {
+                    let deletion = EventDeletionRequest::new()
+                        .coordinate(coordinate.clone())
+                        .into_event_builder()
+                        .custom_created_at(Timestamp::from_secs(date))
+                        .finalize(&keys)
+                        .expect("Failed to finalize");
+                    let status = store.save_event(&deletion).await.expect("Failed to save event");
+                    assert!(status.is_success());
+                }
+
+                let build = |date: u64| {
+                    EventBuilder::new(Kind::from(32121), "")
+                        .tag(Nip01Tag::Identifier(String::from("test-id")))
+                        .custom_created_at(Timestamp::from_secs(date))
+                        .finalize(&keys)
+                        .expect("Failed to finalize")
+                };
+
+                let status = store.save_event(&build(2000)).await.expect("Failed to save event");
+                assert_eq!(
+                    status,
+                    SaveEventStatus::Rejected(RejectedReason::Deleted),
+                    "deletion dates: {deletion_dates:?}"
+                );
+
+                // A version newer than both deletions is still accepted
+                let status = store.save_event(&build(4000)).await.expect("Failed to save event");
+                assert_eq!(status, SaveEventStatus::Success);
+            }
+        }
+
+        #[tokio::test]
         async fn test_wipe_database() {
             let store: $store_type = $setup_fn().await;
             let events = decode_events();
