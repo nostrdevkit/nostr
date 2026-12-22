@@ -331,7 +331,8 @@ impl NostrSqlite {
         deleted_at: Timestamp,
     ) -> Result<(), StoreError> {
         tx.execute(
-            "INSERT OR IGNORE INTO deleted_coordinates(pubkey, kind, identifier, deleted_at) VALUES (?1, ?2, ?3, ?4)",
+            "INSERT OR IGNORE INTO deleted_coordinates(pubkey, kind, identifier, deleted_at) VALUES (?1, ?2, ?3, ?4)
+            ON CONFLICT(pubkey, kind, identifier) DO UPDATE SET deleted_at = MAX(deleted_at, excluded.deleted_at)",
             params![
                 coordinate.public_key.as_bytes().as_slice(),
                 coordinate.kind.as_u16() as i64,

@@ -27,6 +27,12 @@
 
 -->
 
+## Unreleased
+
+### Fixed
+
+- Keep the most recent date when a coordinate is deleted more than once
+
 ## v0.45.2 - 2026/09/11
 
 ### Fixed
