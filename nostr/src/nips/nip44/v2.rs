@@ -17,6 +17,7 @@ use hmac::Hmac;
 use sha2::Sha256;
 use zeroize::Zeroizing;
 
+use super::Version;
 use crate::error::{Error, ErrorKind};
 use crate::key::{PublicKey, SecretKey};
 use crate::util;
@@ -267,6 +268,12 @@ pub fn decrypt_to_bytes(
     }
     // Reject before HMAC and ciphertext allocation using the largest payload we can emit.
     validate_payload_size(len as u64)?;
+    if Version::try_from(payload[0])? != Version::V2 {
+        return Err(Error::with_static_message(
+            ErrorKind::Unsupported,
+            "expected version 2",
+        ));
+    }
 
     // Extract nonce, buffer and hmac from payload
     let nonce: &[u8] = payload
@@ -820,6 +827,32 @@ mod tests {
 
             assert_eq!(err.kind(), ErrorKind::Invalid);
             assert_eq!(err.to_string(), "payload size is too short");
+        }
+    }
+
+    #[test]
+    fn test_decrypt_to_bytes_rejects_unknown_version() {
+        let sender: SecretKey =
+            SecretKey::from_str("0000000000000000000000000000000000000000000000000000000000000001")
+                .unwrap();
+        let receiver: SecretKey =
+            SecretKey::from_str("0000000000000000000000000000000000000000000000000000000000000002")
+                .unwrap();
+        let receiver_pk: PublicKey = Keys::new(receiver).public_key();
+        let conversation_key: ConversationKey =
+            ConversationKey::derive(&sender, &receiver_pk).unwrap();
+        let mut payload: Vec<u8> =
+            encrypt_to_bytes_with_nonce(&conversation_key, b"version zero", [7; 32]).unwrap();
+
+        for version in [0, 1, 3] {
+            payload[0] = version;
+            let encoded: String = general_purpose::STANDARD.encode(&payload);
+            let generic_error: Error =
+                nip44::decrypt_to_bytes(&sender, &receiver_pk, encoded).unwrap_err();
+            let direct_error: Error = decrypt_to_bytes(&conversation_key, &payload).unwrap_err();
+
+            assert_eq!(direct_error.kind(), ErrorKind::Unsupported);
+            assert_eq!(direct_error.to_string(), generic_error.to_string());
         }
     }
 
