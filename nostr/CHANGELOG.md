@@ -33,6 +33,7 @@
 
 - Use the expiration set on a NIP-60 `QuoteEvent` instead of always expiring it in 14 days
 - Reject hex strings of the wrong length when parsing public keys, event IDs, signatures and hashes
+- Reject unknown version bytes in NIP-44 v2 decryption
 
 ## v0.45.11 - 2026/12/14
 
