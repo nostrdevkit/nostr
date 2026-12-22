@@ -44,6 +44,7 @@
 - Bump `cbc` to 0.2
 - Bump `chacha20` to 0.10
 - Bump `chacha20poly1305` to 0.11
+- Write NIP-19 `nevent` and `naddr` TLVs in ascending order of type (https://github.com/nostrdevkit/nostr/pull/1554)
 
 ### Added
 
