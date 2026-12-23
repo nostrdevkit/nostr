@@ -32,6 +32,7 @@
 ### Fixed
 
 - Reject deleted events
+- Keep the most recent date when a coordinate is deleted more than once
 
 ## v0.45.4 - 2026/12/14
 
