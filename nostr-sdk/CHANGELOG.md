@@ -27,6 +27,12 @@
 
 -->
 
+## Unreleased
+
+### Fixed
+
+- Don't hold the relay pool lock while `Client::sync` waits for relays, so a slow relay no longer blocks adding relays and other requests.
+
 ## v0.45.7 - 2026/11/28
 
 ### Security
