@@ -121,6 +121,7 @@ impl PublicKey {
     }
 
     /// Parse from hex string
+    #[inline]
     pub fn from_hex(hex: &str) -> Result<Self, Error> {
         let bytes: [u8; Self::LEN] = util::hex_decode(hex)?;
         Ok(Self::from_byte_array(bytes))
