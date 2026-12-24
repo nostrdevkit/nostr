@@ -68,6 +68,7 @@
 - Avoid a duplicate subscription `REQ` when another `REQ` for it is queued while it's being restored after a reconnection.
 - Log `LocalRelay` WebSocket read errors, such as a client disconnecting without a close frame, at debug level instead of error.
 - Send `AUTH` challenge when a `LocalRelay` query or write policy returns `MachineReadablePrefix::AuthRequired`
+- Don't hold the relay pool lock while `Client::sync` waits for relays, so a slow relay no longer blocks adding relays and other requests.
 
 ### Deprecated
 
