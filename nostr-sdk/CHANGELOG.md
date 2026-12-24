@@ -69,6 +69,7 @@
 - Log `LocalRelay` WebSocket read errors, such as a client disconnecting without a close frame, at debug level instead of error.
 - Send `AUTH` challenge when a `LocalRelay` query or write policy returns `MachineReadablePrefix::AuthRequired`
 - Don't hold the relay pool lock while `Client::sync` waits for relays, so a slow relay no longer blocks adding relays and other requests.
+- Catch panics during relay dialing to prevent inconsistent relay state (https://github.com/nostrdevkit/nostr/pull/1552)
 
 ### Deprecated
 
@@ -148,7 +149,7 @@
 - Remove `Client::reset` method
 - Change `Client::try_connect` and `Relay::try_connect` signature (https://github.com/nostrdevkit/nostr/pull/1229)
 - Remove `Client::subscribe_with_id`, `Client::subscribe_to`, `Client::subscribe_with_id_to`, `Client::subscribe_targed` and `Relay::subscribe_with_id` (https://github.com/nostrdevkit/nostr/pull/1232)
-- Change `Client::subscribe` signature (https://github.com/nostrdevkit/nostr/pull/1232) 
+- Change `Client::subscribe` signature (https://github.com/nostrdevkit/nostr/pull/1232)
 - Remove `Relay::sync_with_items` (https://github.com/nostrdevkit/nostr/pull/1235)
 - Replace `Reconciliation` struct with `SyncSummary` (https://github.com/nostrdevkit/nostr/pull/1235)
 - Change `Client::sync` and `Relay::sync` signature (https://github.com/nostrdevkit/nostr/pull/1235)

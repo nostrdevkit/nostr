@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::net::SocketAddr;
+use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::task::Poll;
@@ -12,7 +13,7 @@ use async_utility::time;
 use async_wsocket::Message;
 #[cfg(not(target_arch = "wasm32"))]
 use bytes::Bytes;
-use futures::{self, SinkExt, StreamExt};
+use futures::{self, FutureExt, SinkExt, StreamExt};
 use nostr::filter::MatchEventOptions;
 use nostr::message::MachineReadablePrefix;
 use nostr::nips::nip42;
@@ -1120,10 +1121,13 @@ impl InnerRelay {
             return;
         }
 
-        let connection: Result<(WebSocketSink, WebSocketStream), Error> = tokio::select! {
+        let connection_fut = AssertUnwindSafe(self.dial_connection(attempt)).catch_unwind();
+        let connection = tokio::select! {
             biased;
             _ = self.connection_changed(attempt) => return,
-            result = self.dial_connection(attempt) => result,
+            result = connection_fut => {
+                result.unwrap_or_else(|_| Err(Error::other("connection attempt panicked")))
+            }
         };
 
         match connection {
@@ -4629,5 +4633,56 @@ mod tests {
         assert!(data.is_closed());
         assert!(!data.pending_req_counter.as_ref().unwrap().has_pending());
         assert!(relay.inner.should_resubscribe(&id).await);
+    }
+
+    #[derive(Debug)]
+    struct PanicFirstConnect(AtomicUsize);
+
+    impl AdmitPolicy for PanicFirstConnect {
+        fn admit_connection<'a>(
+            &'a self,
+            _: &'a RelayUrl,
+        ) -> BoxedFuture<'a, Result<AdmitStatus, Error>> {
+            Box::pin(async move {
+                if self.0.fetch_add(1, Ordering::SeqCst) == 0 {
+                    panic!("simulated panic on first connection attempt");
+                }
+                Ok(AdmitStatus::Success)
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn no_timeout_when_dial_connection_panic() {
+        let local = MockRelay::run().await.unwrap();
+        let relay = Relay::builder(local.url().await)
+            .admit_policy(PanicFirstConnect(AtomicUsize::default()))
+            .build();
+
+        assert_eq!(
+            relay.status(),
+            RelayStatus::Initialized,
+            "should start initialized"
+        );
+
+        let first_connect = relay.try_connect().await;
+        assert_eq!(
+            first_connect.unwrap_err().to_string(),
+            "connection attempt panicked".to_owned(),
+            "first connect should panic"
+        );
+        assert_eq!(
+            relay.status(),
+            RelayStatus::Idle,
+            "should be idle after panic"
+        );
+
+        let second_connect = relay.try_connect().await;
+        assert!(second_connect.is_ok(), "second connect should succeed");
+        assert_eq!(
+            relay.status(),
+            RelayStatus::Connected,
+            "should be connected"
+        );
     }
 }
