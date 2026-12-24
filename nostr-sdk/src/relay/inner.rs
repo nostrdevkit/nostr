@@ -3246,9 +3246,7 @@ mod tests {
 
         assert!(futures::poll!(waiting.as_mut()).is_ready());
         assert_eq!(relay.status(), RelayStatus::Idle);
-        assert!(
-            futures::poll!(Box::pin(relay.wait_for_connection(TEST_TIMEOUT)).as_mut()).is_ready()
-        );
+        assert!(futures::poll!(std::pin::pin!(relay.wait_for_connection(TEST_TIMEOUT))).is_ready());
     }
 
     #[tokio::test]
