@@ -464,16 +464,16 @@ impl ToBech32 for Nip19Event {
 
         push_tlv(&mut bytes, SPECIAL, self.event_id.as_bytes())?;
 
+        for relay in self.relays.iter() {
+            push_tlv(&mut bytes, RELAY, relay.as_str().as_bytes())?;
+        }
+
         if let Some(author) = &self.author {
             push_tlv(&mut bytes, AUTHOR, author.as_bytes())?;
         }
 
         if let Some(kind) = &self.kind {
             push_tlv(&mut bytes, KIND, &(kind.as_u16() as u32).to_be_bytes())?;
-        }
-
-        for relay in self.relays.iter() {
-            push_tlv(&mut bytes, RELAY, relay.as_str().as_bytes())?;
         }
 
         bech32_encode(HRP_EVENT, &bytes)
@@ -690,6 +690,10 @@ pub(super) fn coordinate_to_bech32<'a>(
     // Identifier
     push_tlv(&mut bytes, SPECIAL, identifier.as_bytes())?;
 
+    for relay in relays.iter() {
+        push_tlv(&mut bytes, RELAY, relay.as_str().as_bytes())?;
+    }
+
     // Author
     push_tlv(&mut bytes, AUTHOR, coordinate.public_key.as_bytes())?;
 
@@ -699,10 +703,6 @@ pub(super) fn coordinate_to_bech32<'a>(
         KIND,
         &(coordinate.kind.as_u16() as u32).to_be_bytes(),
     )?;
-
-    for relay in relays.iter() {
-        push_tlv(&mut bytes, RELAY, relay.as_str().as_bytes())?;
-    }
 
     bech32_encode(HRP_COORDINATE, &bytes)
 }
@@ -827,6 +827,25 @@ mod tests {
         };
         let serialized = event.to_bech32().unwrap();
         assert_eq!(event, Nip19Event::from_bech32(&serialized).unwrap());
+    }
+
+    #[test]
+    fn test_bech32_nevent_tlv_order() {
+        let event = Nip19Event::new(
+            EventId::from_hex("47a103e826382c92930c4e4d70f72f1ec7fb667722cd0ffb02aac6d0e46fdadd")
+                .unwrap(),
+        )
+        .author(
+            PublicKey::from_hex("3bf0c63fcb93463407af97a5e5ee64fa883d107ef9e558472c4eb9aaaefa459d")
+                .unwrap(),
+        )
+        .kind(Kind::TextNote)
+        .relays([RelayUrl::parse("wss://nos.lol").unwrap()]);
+
+        assert_eq!(
+            event.to_bech32().unwrap(),
+            "nevent1qqsy0ggraqnrstyjjvxyunts7uh3a3lmvemj9ng0lvp243ksu3ha4hgpp4mhxue69uhkummn9ekx7mqzyqalp33lewf5vdq847t6te0wvnags0gs0mu72kz8938tn24wlfze6qcyqqqqqqgkt35c8"
+        );
     }
 
     #[test]
