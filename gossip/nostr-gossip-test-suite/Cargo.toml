@@ -10,4 +10,8 @@ nostr = { workspace = true, features = ["std", "rand", "os-rng"] }
 nostr-gossip.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
-[lints]
+[lints.cargo]
+# Workaround: false positive, this crate uses its dependencies in tests, but
+# when building for regular use, those dependencies aren't compiled and are
+# therefore reported as unused
+unused_dependencies = "allow"

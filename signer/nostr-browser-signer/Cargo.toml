@@ -25,4 +25,6 @@ wasm-bindgen = { version = "0.2", default-features = false, features = ["std"] }
 wasm-bindgen-futures = { version = "0.4", default-features = false }
 web-sys = { version = "0.3", default-features = false, features = ["std", "Window"] }
 
-[lints]
+[lints.cargo]
+# Workaround: false positive when crate targets non-wasm; dependency appears unused
+unused_dependencies = "allow"
