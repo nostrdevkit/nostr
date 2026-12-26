@@ -1862,7 +1862,7 @@ dependencies = [
 
 [[package]]
 name = "nostr-sqlite"
-version = "0.45.2"
+version = "0.45.3"
 dependencies = [
  "async-utility",
  "nostr",
