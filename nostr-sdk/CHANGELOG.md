@@ -68,7 +68,6 @@
 - Avoid a duplicate subscription `REQ` when another `REQ` for it is queued while it's being restored after a reconnection.
 - Log `LocalRelay` WebSocket read errors, such as a client disconnecting without a close frame, at debug level instead of error.
 - Send `AUTH` challenge when a `LocalRelay` query or write policy returns `MachineReadablePrefix::AuthRequired`
-- Don't hold the relay pool lock while `Client::sync` waits for relays, so a slow relay no longer blocks adding relays and other requests.
 - Catch panics during relay dialing to prevent inconsistent relay state (https://github.com/nostrdevkit/nostr/pull/1552)
 
 ### Deprecated
@@ -76,6 +75,12 @@
 - Deprecate `LocalRelayBuilder::max_query_results` and `LocalRelayBuilder::default_filter_limit` (https://github.com/nostrdevkit/nostr/pull/1461)
 - Deprecate `Relay::fetch_events` and `Client::fetch_events`
 - Deprecate `LocalRelayBuilderNip42Mode::Both` in favor of `LocalRelayBuilderNip42Mode::ReadAndWrite`
+
+## v0.45.8 - 2026/12/26
+
+### Fixed
+
+- Don't hold the relay pool lock while `Client::sync` waits for relays, so a slow relay no longer blocks adding relays and other requests.
 
 ## v0.45.7 - 2026/11/28
 

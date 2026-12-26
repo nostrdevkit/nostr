@@ -1830,7 +1830,7 @@ dependencies = [
 
 [[package]]
 name = "nostr-sdk"
-version = "0.45.7"
+version = "0.45.8"
 dependencies = [
  "async-utility",
  "async-wsocket",
