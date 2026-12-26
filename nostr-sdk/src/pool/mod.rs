@@ -697,28 +697,36 @@ impl RelayPool {
             return Err(Error::relays_not_specified());
         }
 
-        // Lock with read shared access
-        let relays = self.relays.read().await;
-
         // TODO: shared reconciliation output to avoid to request duplicates?
 
         let mut urls: Vec<RelayUrl> = Vec::with_capacity(targets.len());
         let mut futures = Vec::with_capacity(targets.len());
         let mut output: Output<SyncSummary> = Output::default();
 
-        // Compose futures
-        for (url, (filter, items)) in targets.into_iter() {
-            let relay: &Relay = relays
-                .get(&url)
-                .ok_or_else(|| Error::relay_not_found_with_url(&url))?;
-            urls.push(url);
-            futures.push(
-                relay
-                    .sync(filter)
-                    .items(items)
-                    .opts(opts.clone())
-                    .with_outcomes(),
-            );
+        {
+            // Hold the lock only to look up the relays, not while reconciling:
+            // a slow relay would block the writers (i.e., `add_relay`) and,
+            // as the lock is fair, every reader queued behind them.
+            let relays = self.relays.read().await;
+
+            // Compose futures
+            for (url, (filter, items)) in targets.into_iter() {
+                let relay: Relay = relays
+                    .get(&url)
+                    .cloned()
+                    .ok_or_else(|| Error::relay_not_found_with_url(&url))?;
+                let opts: SyncOptions = opts.clone();
+
+                urls.push(url);
+                futures.push(async move {
+                    relay
+                        .sync(filter)
+                        .items(items)
+                        .opts(opts)
+                        .with_outcomes()
+                        .await
+                });
+            }
         }
 
         // Join futures

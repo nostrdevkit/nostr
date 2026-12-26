@@ -205,12 +205,14 @@ where
 mod tests {
     use std::future::Future;
     use std::pin::Pin;
+    use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
     use nostr::event::{EventBuilder, FinalizeEvent, Kind};
     use nostr::key::Keys;
     use nostr::message::MachineReadablePrefix;
+    use tokio::sync::Notify;
 
     use super::*;
     use crate::error::ErrorKind;
@@ -309,6 +311,70 @@ mod tests {
         client.shutdown().await;
         healthy.shutdown();
         failing.shutdown();
+    }
+
+    /// Notifies when a query arrives, and never answers it.
+    #[derive(Debug)]
+    struct NeverAnswer {
+        queried: Arc<Notify>,
+    }
+
+    impl QueryPolicy for NeverAnswer {
+        fn admit_query<'a>(
+            &'a self,
+            _query: &'a mut Filter,
+            _ctx: PolicyContext<'a>,
+        ) -> Pin<Box<dyn Future<Output = QueryPolicyResult> + Send + 'a>> {
+            Box::pin(async move {
+                self.queried.notify_one();
+                std::future::pending().await
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn sync_does_not_block_adding_relays() {
+        let queried: Arc<Notify> = Arc::new(Notify::new());
+        let relay: LocalRelay = LocalRelay::builder()
+            .query_policy(NeverAnswer {
+                queried: queried.clone(),
+            })
+            .build();
+        relay.run().await.unwrap();
+
+        let client: Client = Client::new();
+        client
+            .add_relay(relay.url().await)
+            .and_connect()
+            .await
+            .unwrap();
+
+        let syncing: Client = client.clone();
+        let sync = tokio::spawn(async move {
+            syncing
+                .sync(Filter::new().kind(Kind::TextNote))
+                .opts(SyncOptions::new().initial_timeout(Duration::from_secs(60)))
+                .await
+        });
+
+        // The reconciliation is now waiting for the relay
+        tokio::time::timeout(Duration::from_secs(10), queried.notified())
+            .await
+            .unwrap();
+
+        let added: bool = tokio::time::timeout(
+            Duration::from_secs(5),
+            client.add_relay("wss://relay.example.com"),
+        )
+        .await
+        .expect("adding a relay must not wait for the sync")
+        .unwrap();
+        assert!(added);
+        assert!(!sync.is_finished());
+
+        sync.abort();
+        client.shutdown().await;
+        relay.shutdown();
     }
 
     #[tokio::test]
