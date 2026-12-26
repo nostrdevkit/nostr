@@ -1793,7 +1793,7 @@ dependencies = [
 
 [[package]]
 name = "nostr-lmdb"
-version = "0.45.4"
+version = "0.45.5"
 dependencies = [
  "async-utility",
  "flatbuffers 25.12.19",
