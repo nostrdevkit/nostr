@@ -71,6 +71,9 @@ tracing = { version = "0.1", default-features = false }
 tracing-subscriber = "0.3"
 universal-time = { version = "0.3", default-features = false }
 
+[workspace.lints.cargo]
+unused_workspace_dependencies = "allow"
+
 [profile.release]
 lto = true
 codegen-units = 1

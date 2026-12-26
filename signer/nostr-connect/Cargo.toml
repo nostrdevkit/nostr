@@ -40,3 +40,5 @@ tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
 [[example]]
 name = "handle-auth-url"
+
+[lints]

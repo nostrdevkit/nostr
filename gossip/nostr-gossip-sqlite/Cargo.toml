@@ -25,3 +25,5 @@ tokio = { workspace = true, features = ["sync"] }
 [dev-dependencies]
 nostr-gossip-test-suite.workspace = true
 tempfile.workspace = true
+
+[lints]

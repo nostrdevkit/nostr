@@ -31,3 +31,5 @@ uuid = { version = "1.23", features = ["serde", "v4"] }
 nostr = { workspace = true, features = ["os-rng", "nip59"] }
 tokio = { workspace = true, features = ["signal"] }
 tracing-subscriber = { workspace = true, features = ["env-filter"] }
+
+[lints]

@@ -23,3 +23,5 @@ tokio = { workspace = true, features = ["sync"] }
 
 [dev-dependencies]
 nostr-database-test-suite.workspace = true
+
+[lints]

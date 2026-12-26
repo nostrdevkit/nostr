@@ -112,3 +112,5 @@ required-features = ["local-relay"]
 [[example]]
 name = "local-relay-simple"
 required-features = ["local-relay"]
+
+[lints]

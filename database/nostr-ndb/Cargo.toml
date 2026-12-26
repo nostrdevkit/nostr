@@ -15,3 +15,5 @@ keywords = ["nostr", "database", "ndb", "nostrdb"]
 nostr = { workspace = true, features = ["std"] }
 nostr-database.workspace = true
 nostrdb = "0.9"
+
+[lints]
