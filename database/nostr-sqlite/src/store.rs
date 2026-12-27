@@ -144,6 +144,17 @@ impl NostrSqlite {
             ],
         )?;
 
+        // Insert into `expired_events` if the event contains `expiration` tag
+        if let Some(expires_at) = event.tags.expiration() {
+            tx.execute(
+                "INSERT INTO expired_events (event_id, expires_at) VALUES (?1, ?2)",
+                params![
+                    event.id.as_bytes().as_slice(),
+                    i64::try_from(expires_at.as_secs()).unwrap_or(i64::MAX)
+                ],
+            )?;
+        }
+
         Ok(rows > 0)
     }
 
@@ -516,7 +527,7 @@ impl NostrDatabase for NostrSqlite {
     fn features(&self) -> Features {
         Features {
             persistent: true,
-            event_expiration: false,
+            event_expiration: true,
             full_text_search: true,
             request_to_vanish: true,
         }
@@ -664,6 +675,21 @@ impl NostrDatabase for NostrSqlite {
                 .interact(move |conn| {
                     let query = build_filter(&filter, SqlSelectClause::Delete);
                     conn.execute(&query.sql, params_from_iter(query.params))?;
+                    Ok(())
+                })
+                .await?)
+        })
+    }
+
+    fn collect_garbage(&self) -> Pin<Box<dyn Future<Output = Result<(), Error>> + Send + '_>> {
+        Box::pin(async move {
+            Ok(self
+                .pool
+                .interact(move |conn| {
+                    let now = i64::try_from(Timestamp::now().as_secs()).unwrap_or(i64::MAX);
+                    // Delete expired events; the corresponding `expired_events`
+                    // and `event_tags` rows are removed by ON DELETE CASCADE
+                    conn.execute("DELETE FROM events WHERE id IN (SELECT event_id FROM expired_events WHERE expires_at <= ?1)", params![now])?;
                     Ok(())
                 })
                 .await?)
