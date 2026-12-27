@@ -244,6 +244,7 @@ pub struct TokenEvent {
     /// Unspent proofs
     pub proofs: Vec<CashuProof>,
     /// Token event IDs that were destroyed
+    #[serde(default)]
     pub del: Vec<String>,
 }
 
@@ -738,6 +739,30 @@ mod tests {
         let json = r#"{"id":"005c2502034d4f12","amount":1,"secret":"z+zyxAVLRqN9lEjxuNPSyRJzEstbl69Jc1vtimvtkPg=","C":"0241d98a8197ef238a192d47edf191a9de78b657308937b4f7dd0aa53beae72c46"}"#;
         let proof: CashuProof = serde_json::from_str(json).unwrap();
         assert_eq!(serde_json::to_string(&proof).unwrap(), json);
+    }
+
+    #[test]
+    #[cfg(all(feature = "std", feature = "os-rng"))]
+    fn token_event_without_del() {
+        let keys = Keys::generate();
+        let json = r#"{"mint":"https://stablenut.umint.cash","unit":"sat","proofs":[{"id":"005c2502034d4f12","amount":1,"secret":"z+zyxAVLRqN9lEjxuNPSyRJzEstbl69Jc1vtimvtkPg=","C":"0241d98a8197ef238a192d47edf191a9de78b657308937b4f7dd0aa53beae72c46"}]}"#;
+        let content = nip44::encrypt(
+            keys.secret_key(),
+            &keys.public_key(),
+            json,
+            nip44::Version::V2,
+        )
+        .unwrap();
+        let event = EventBuilder::new(Kind::CashuWalletUnspentProof)
+            .content(content)
+            .finalize(&keys)
+            .unwrap();
+
+        let token =
+            TokenEvent::from_token_event(keys.secret_key(), &keys.public_key(), &event).unwrap();
+
+        assert_eq!(token.proofs.len(), 1);
+        assert!(token.del.is_empty());
     }
 
     #[test]
