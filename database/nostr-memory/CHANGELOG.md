@@ -27,6 +27,12 @@
 
 -->
 
+## Unreleased
+
+### Fixed
+
+- Reject gift wraps addressed to a public key that sent a NIP-62 request to vanish
+
 ## v0.45.2 - 2026/09/11
 
 ### Fixed

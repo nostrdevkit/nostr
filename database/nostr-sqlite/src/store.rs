@@ -204,8 +204,12 @@ impl NostrSqlite {
             return Ok(SaveEventStatus::Rejected(RejectedReason::Deleted));
         }
 
-        // Reject event if the public key was vanished
-        if Self::pubkey_is_vanished(&tx, &event.pubkey)? {
+        // Reject event if the public key was vanished, or if it's a gift wrap
+        // addressed to a vanished public key
+        if Self::pubkey_is_vanished(&tx, &event.pubkey)?
+            || (event.kind == Kind::GiftWrap
+                && Self::any_pubkey_is_vanished(&tx, event.tags.public_keys())?)
+        {
             return Ok(SaveEventStatus::Rejected(RejectedReason::Vanished));
         }
 
@@ -381,6 +385,18 @@ impl NostrSqlite {
             |row| row.get(0),
         )?;
         Ok(is_vanished != 0)
+    }
+
+    fn any_pubkey_is_vanished<I>(tx: &Transaction<'_>, pubkeys: I) -> Result<bool, StoreError>
+    where
+        I: IntoIterator<Item = PublicKey>,
+    {
+        for pubkey in pubkeys {
+            if Self::pubkey_is_vanished(tx, &pubkey)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     fn mark_pubkey_as_vanished(tx: &Transaction<'_>, pubkey: &PublicKey) -> Result<(), StoreError> {

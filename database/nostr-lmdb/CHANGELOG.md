@@ -32,6 +32,7 @@
 ### Fixed
 
 - Reject deleted events
+- Reject gift wraps addressed to a public key that sent a NIP-62 request to vanish
 
 ## v0.45.5 - 2026/12/26
 

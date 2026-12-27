@@ -189,7 +189,15 @@ impl MemoryStore {
             return SaveEventStatus::Rejected(RejectedReason::Deleted);
         }
 
-        if self.is_pubkey_vanished(&event.pubkey) {
+        // Reject event if the public key was vanished, or if it's a gift wrap
+        // addressed to a vanished public key
+        if self.is_pubkey_vanished(&event.pubkey)
+            || (event.kind == Kind::GiftWrap
+                && event
+                    .tags
+                    .public_keys()
+                    .any(|pk| self.is_pubkey_vanished(&pk)))
+        {
             return SaveEventStatus::Rejected(RejectedReason::Vanished);
         }
 

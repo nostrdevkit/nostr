@@ -1047,6 +1047,54 @@ macro_rules! database_unit_tests {
         }
 
         #[tokio::test]
+        async fn test_request_to_vanish_gift_wrap_not_saved_again() {
+            let store: $store_type = $setup_fn().await;
+            let features = store.features();
+
+            if !features.request_to_vanish {
+                println!("Skipping request to vanish tests as the database doesn't support it!");
+                return;
+            }
+
+            let to_vanish = Keys::generate();
+            let sender = Keys::generate();
+
+            let gift_wrap = EventBuilder::new(Kind::GiftWrap).content(":)")
+                .tag(to_vanish.public_key())
+                .finalize(&sender)
+                .unwrap();
+            let status = store.save_event(&gift_wrap).await.unwrap();
+            assert_eq!(status, SaveEventStatus::Success);
+
+            let request_to_vanish = VanishRequest::new(VanishTarget::AllRelays)
+                .finalize(&to_vanish)
+                .unwrap();
+            store.save_event(&request_to_vanish).await.unwrap();
+            assert!(store.event_by_id(&gift_wrap.id).await.unwrap().is_none());
+
+            // NIP-62: the deleted gift wrap must not be accepted again
+            let status = store.save_event(&gift_wrap).await.unwrap();
+            assert_eq!(status, SaveEventStatus::Rejected(RejectedReason::Vanished));
+            assert!(store.event_by_id(&gift_wrap.id).await.unwrap().is_none());
+
+            // Nor a new gift wrap addressed to the vanished public key
+            let new_gift_wrap = EventBuilder::new(Kind::GiftWrap).content(":(")
+                .tag(to_vanish.public_key())
+                .finalize(&sender)
+                .unwrap();
+            let status = store.save_event(&new_gift_wrap).await.unwrap();
+            assert_eq!(status, SaveEventStatus::Rejected(RejectedReason::Vanished));
+
+            // A gift wrap to someone else is still accepted
+            let other_gift_wrap = EventBuilder::new(Kind::GiftWrap).content(":)")
+                .tag(Keys::generate().public_key())
+                .finalize(&sender)
+                .unwrap();
+            let status = store.save_event(&other_gift_wrap).await.unwrap();
+            assert_eq!(status, SaveEventStatus::Success);
+        }
+
+        #[tokio::test]
         async fn test_request_to_vanish_relay() {
             let store: $store_type = $setup_fn().await;
             let features = store.features();

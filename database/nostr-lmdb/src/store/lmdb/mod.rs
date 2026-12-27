@@ -502,8 +502,12 @@ impl Lmdb {
             return Ok(SaveEventStatus::Rejected(RejectedReason::Deleted));
         }
 
-        // Reject event if the public key was vanished
-        if self.is_pubkey_vanished(txn, &event.pubkey)? {
+        // Reject event if the public key was vanished, or if it's a gift wrap
+        // addressed to a vanished public key
+        if self.is_pubkey_vanished(txn, &event.pubkey)?
+            || (event.kind == Kind::GiftWrap
+                && self.is_any_pubkey_vanished(txn, event.tags.public_keys())?)
+        {
             return Ok(SaveEventStatus::Rejected(RejectedReason::Vanished));
         }
 
@@ -1282,6 +1286,18 @@ impl Lmdb {
         pk: &PublicKey,
     ) -> Result<bool, StoreError> {
         Ok(self.vanished_public_keys.get(txn, pk.as_bytes())?.is_some())
+    }
+
+    fn is_any_pubkey_vanished<I>(&self, txn: &RoTxn, pubkeys: I) -> Result<bool, StoreError>
+    where
+        I: IntoIterator<Item = PublicKey>,
+    {
+        for pubkey in pubkeys {
+            if self.is_pubkey_vanished(txn, &pubkey)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     pub(crate) fn handle_request_to_vanish(
