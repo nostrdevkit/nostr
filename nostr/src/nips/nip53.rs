@@ -404,7 +404,9 @@ where
 {
     let public_key: PublicKey = take_public_key(&mut iter)?;
     let relay_url: Option<RelayUrl> = take_and_parse_optional_relay_url(&mut iter)?;
-    let marker: LiveEventMarker = take_and_parse_from_str(&mut iter, "marker")?;
+    // The role is only recommended by NIP-53, so it may be missing
+    let marker: LiveEventMarker =
+        take_and_parse_optional_from_str(&mut iter)?.unwrap_or(LiveEventMarker::Participant);
     let proof: Option<Signature> =
         take_and_parse_optional_from_str(&mut iter).map_err(Error::malformed_display)?;
 
@@ -944,6 +946,33 @@ mod tests {
 
         let hand = Nip53Tag::parse(["hand", "1"]).unwrap();
         assert_eq!(hand, Nip53Tag::Hand(true));
+    }
+
+    #[test]
+    fn test_participant_tag_without_role() {
+        let hex = "91cf94e5ca91cf94e5ca91cf94e5ca91cf94e5ca91cf94e5ca91cf94e5ca91cf";
+        let public_key: PublicKey = PublicKey::from_hex(hex).unwrap();
+        let relay_url: RelayUrl = RelayUrl::parse("wss://provider1.com").unwrap();
+
+        let tags: Tags = Tags::parse([
+            vec!["d", "annual-meeting-2025"],
+            vec!["p", hex],
+            vec!["p", hex, "wss://provider1.com"],
+            vec!["p", hex, "wss://provider1.com", ""],
+            vec!["p", hex, "", ""],
+        ])
+        .unwrap();
+        let live_event: LiveEvent = LiveEvent::try_from(tags).unwrap();
+
+        assert_eq!(
+            live_event.participants,
+            [
+                (public_key, None),
+                (public_key, Some(relay_url.clone())),
+                (public_key, Some(relay_url)),
+                (public_key, None)
+            ]
+        );
     }
 
     #[test]

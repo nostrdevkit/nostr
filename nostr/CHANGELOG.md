@@ -64,6 +64,7 @@
 
 - Treat kind 41 (channel metadata) as regular instead of replaceable
 - Parse NIP-60 token events without the `del` field
+- Parse NIP-53 `p` tags without a role as participants
 
 ### Performance
 
