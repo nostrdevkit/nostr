@@ -2,6 +2,14 @@
 
 LMDB storage backend for nostr apps
 
+## Supported NIPs
+
+| Supported | NIP                                                                                   |
+|:---------:|---------------------------------------------------------------------------------------|
+|     ✅    | [40 - Expiration Timestamp](https://github.com/nostr-protocol/nips/blob/master/40.md) |
+|     ✅    | [50 - Search Capability](https://github.com/nostr-protocol/nips/blob/master/50.md)    |
+|     ✅    | [62 - Request to Vanish](https://github.com/nostr-protocol/nips/blob/master/62.md)    |
+
 ## Changelog
 
 All notable changes to this library are documented in the [CHANGELOG.md](CHANGELOG.md).
