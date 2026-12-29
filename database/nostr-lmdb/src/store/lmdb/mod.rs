@@ -810,6 +810,7 @@ impl Lmdb {
         limit: Option<usize>,
         output: &mut BTreeSet<DatabaseEvent<'a>>,
     ) -> Result<(), StoreError> {
+        let now = Timestamp::now();
         // Fetch by id
         for id in filter.ids.iter() {
             // Check if limit is set
@@ -821,7 +822,7 @@ impl Lmdb {
             }
 
             if let Some(event) = self.get_event_by_id(txn, id)? {
-                if filter.match_event(&event) {
+                if filter.match_event(&event) && !event.is_expired_at(now) {
                     output.insert(event);
                 }
             }
@@ -842,6 +843,7 @@ impl Lmdb {
         // We may bring since forward if we hit the limit without going back that
         // far, so we use a mutable since:
         let mut since: Timestamp = since;
+        let now = Timestamp::now();
 
         for author in filter.authors.iter() {
             for kind in filter.kinds.iter() {
@@ -864,7 +866,7 @@ impl Lmdb {
                     }
 
                     // check against the rest of the filter
-                    if filter.match_event(&event) {
+                    if filter.match_event(&event) && !event.is_expired_at(now) {
                         let created_at = event.created_at;
 
                         // Accept the event
@@ -1099,6 +1101,7 @@ impl Lmdb {
         until: Timestamp,
         limit: Option<usize>,
     ) -> Result<Box<dyn Iterator<Item = DatabaseEvent<'a>> + 'a>, StoreError> {
+        let now = Timestamp::now();
         // Iterate over created _at index, so events are already sorted
         Ok(Box::new(
             self.ci_iter(txn, since, until)?
@@ -1106,7 +1109,7 @@ impl Lmdb {
                     let (_key, value) = res.ok()?;
                     let event: DatabaseEvent = self.get_event_by_id(txn, value).ok()??;
 
-                    if filter.match_event(&event) {
+                    if filter.match_event(&event) && !event.is_expired_at(now) {
                         Some(event)
                     } else {
                         None
@@ -1129,6 +1132,7 @@ impl Lmdb {
         I: IntoIterator<Item = &'i [u8]>,
     {
         let mut count: usize = 0;
+        let now = Timestamp::now();
 
         for id in iter {
             // Get event by ID
@@ -1139,7 +1143,7 @@ impl Lmdb {
             }
 
             // check against the rest of the filter
-            if filter.match_event(&event) {
+            if filter.match_event(&event) && !event.is_expired_at(now) {
                 let created_at = event.created_at;
 
                 // Accept the event
