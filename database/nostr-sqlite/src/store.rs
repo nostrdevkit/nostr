@@ -363,6 +363,16 @@ impl NostrSqlite {
         Ok(is_deleted != 0)
     }
 
+    fn event_is_expired(tx: &Transaction<'_>, id: &EventId) -> Result<bool, StoreError> {
+        let now = i64::try_from(Timestamp::now().as_secs()).unwrap_or(i64::MAX);
+        let is_expired: i64 = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM expired_events WHERE event_id = ?1 AND expires_at <= ?2)",
+            params![id.as_bytes().as_slice(), now],
+            |row| row.get(0),
+        )?;
+        Ok(is_expired != 0)
+    }
+
     fn when_is_coordinate_deleted(
         tx: &Transaction<'_>,
         coordinate: &Coordinate,
@@ -557,7 +567,9 @@ impl NostrDatabase for NostrSqlite {
                 .interact(move |conn| {
                     let tx = conn.transaction()?;
 
-                    if Self::event_is_deleted(&tx, &event_id)? {
+                    if Self::event_is_expired(&tx, &event_id)? {
+                        Ok(DatabaseEventStatus::Expired)
+                    } else if Self::event_is_deleted(&tx, &event_id)? {
                         Ok(DatabaseEventStatus::Deleted)
                     } else if Self::has_event(&tx, &event_id)? {
                         Ok(DatabaseEventStatus::Saved)

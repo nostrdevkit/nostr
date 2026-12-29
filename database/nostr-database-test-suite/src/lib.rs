@@ -1107,30 +1107,89 @@ macro_rules! database_unit_tests {
             }
 
             let keys = Keys::generate();
-            let event = EventBuilder::new(Kind::TextNote).content("Nothing in my mind")
+
+            // Already-expired event: accepted on save, reported as expired, never visible
+            let expired_event = EventBuilder::new(Kind::TextNote)
+                .content("Already expired")
                 .tag(Nip40Tag::Expiration(Timestamp::now() - 10))
                 .finalize(&keys)
                 .unwrap();
 
             assert!(
-                store.save_event(&event).await.unwrap().is_success(),
+                store.save_event(&expired_event).await.unwrap().is_success(),
                 "Database should not check if the event is expired"
             );
+            assert_eq!(
+                store.check_id(&expired_event.id).await.unwrap(),
+                DatabaseEventStatus::Expired,
+                "Stored expired event should be reported as expired"
+            );
 
-            let count = store
-                .count(Filter::new().author(keys.public_key()))
+            // Live event: counted, queried, reported as saved, and survives GC
+            let live_event = EventBuilder::new(Kind::TextNote)
+                .content("Still alive")
+                .tag(Nip40Tag::Expiration(Timestamp::now() + 3600))
+                .finalize(&keys)
+                .unwrap();
+
+            assert!(
+                store.save_event(&live_event).await.unwrap().is_success(),
+                "Failed to save live event"
+            );
+            assert_eq!(
+                store.check_id(&live_event.id).await.unwrap(),
+                DatabaseEventStatus::Saved,
+                "Live event should be reported as saved"
+            );
+
+            // Expired event is hidden from count and query
+            assert_eq!(
+                store
+                    .count(Filter::new().author(keys.public_key()))
+                    .await
+                    .unwrap(),
+                1,
+                "Only the live event should be counted"
+            );
+
+            let events = store
+                .query(Filter::new().author(keys.public_key()))
                 .await
                 .unwrap();
-            assert_eq!(count, 1, "We stored a single event");
+            assert_eq!(events.len(), 1, "Only the live event should be returned");
+            assert!(
+                events.contains(&live_event),
+                "The live event should be returned"
+            );
 
-            // Remove expired events
+            // Garbage collect expired events
             store.collect_garbage().await.unwrap();
 
-            let count = store
-                .count(Filter::new().author(keys.public_key()))
-                .await
-                .unwrap();
-            assert_eq!(count, 0, "Garbage collected");
+            // The expired event is physically removed
+            assert_eq!(
+                store.check_id(&expired_event.id).await.unwrap(),
+                DatabaseEventStatus::NotExistent,
+                "Expired event should be deleted after garbage collection"
+            );
+            assert!(
+                store.event_by_id(&expired_event.id).await.unwrap().is_none(),
+                "Expired event should not be retrievable after garbage collection"
+            );
+
+            // The live event is untouched
+            assert_eq!(
+                store.check_id(&live_event.id).await.unwrap(),
+                DatabaseEventStatus::Saved,
+                "Live event should remain after garbage collection"
+            );
+            assert_eq!(
+                store
+                    .count(Filter::new().author(keys.public_key()))
+                    .await
+                    .unwrap(),
+                1,
+                "Live event should still be counted after garbage collection"
+            );
         }
     };
 }

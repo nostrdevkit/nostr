@@ -576,6 +576,13 @@ impl MemoryStore {
         self.ids.contains_key(id)
     }
 
+    #[inline]
+    pub fn has_event_id_been_expired(&self, id: &EventId) -> bool {
+        self.expired_events
+            .get(id)
+            .is_some_and(|expires_at| Timestamp::now() >= *expires_at)
+    }
+
     /// Query
     pub fn query<'a>(&'a self, filter: Filter) -> Box<dyn Iterator<Item = &'a Event> + 'a> {
         match self.internal_query(filter) {

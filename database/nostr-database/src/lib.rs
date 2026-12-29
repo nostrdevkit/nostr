@@ -58,6 +58,8 @@ pub enum DatabaseEventStatus {
     Saved,
     /// The event is marked as deleted
     Deleted,
+    /// The event is expired
+    Expired,
     /// The event doesn't exist
     NotExistent,
 }

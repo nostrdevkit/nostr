@@ -1304,6 +1304,14 @@ impl Lmdb {
         Ok(self.deleted_ids.get(txn, event_id.as_bytes())?.is_some())
     }
 
+    #[inline]
+    pub(crate) fn is_expired(&self, txn: &RoTxn, event_id: &EventId) -> Result<bool, StoreError> {
+        Ok(self
+            .expirations
+            .get(txn, event_id.as_bytes())?
+            .is_some_and(|expire_at| Timestamp::now().as_secs() >= expire_at))
+    }
+
     pub(crate) fn mark_deleted(
         &self,
         txn: &mut RwTxn,

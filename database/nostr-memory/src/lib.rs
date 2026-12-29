@@ -94,7 +94,9 @@ impl NostrDatabase for MemoryDatabase {
         Box::pin(async move {
             let store = self.store.read().await;
 
-            if store.has_event_id_been_deleted(event_id) {
+            if store.has_event_id_been_expired(event_id) {
+                Ok(DatabaseEventStatus::Expired)
+            } else if store.has_event_id_been_deleted(event_id) {
                 Ok(DatabaseEventStatus::Deleted)
             } else if store.has_event(event_id) {
                 Ok(DatabaseEventStatus::Saved)

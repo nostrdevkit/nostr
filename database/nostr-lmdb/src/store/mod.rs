@@ -90,7 +90,9 @@ impl Store {
         self.interact(move |db| {
             let txn = db.read_txn()?;
 
-            let status: DatabaseEventStatus = if db.is_deleted(&txn, &id)? {
+            let status: DatabaseEventStatus = if db.is_expired(&txn, &id)? {
+                DatabaseEventStatus::Expired
+            } else if db.is_deleted(&txn, &id)? {
                 DatabaseEventStatus::Deleted
             } else if db.has_event(&txn, &id)? {
                 DatabaseEventStatus::Saved

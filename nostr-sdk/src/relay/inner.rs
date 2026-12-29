@@ -1697,6 +1697,8 @@ impl InnerRelay {
                     true,
                 );
             }
+            // Expired is already handled
+            DatabaseEventStatus::Expired => {}
         }
 
         // Process event for gossip
