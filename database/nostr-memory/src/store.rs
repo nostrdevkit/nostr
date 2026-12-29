@@ -530,7 +530,7 @@ impl MemoryStore {
         })
     }
 
-    fn internal_query(&self, filter: Filter) -> InternalQueryResult<'_> {
+    fn internal_query(&self, filter: Filter, exclude_expired: bool) -> InternalQueryResult<'_> {
         if filter.is_empty() {
             return InternalQueryResult::All;
         }
@@ -556,11 +556,12 @@ impl MemoryStore {
             QueryPattern::Generic(filter) => Box::new(self.internal_generic_query(*filter)),
         };
 
-        let now = Timestamp::now();
-        if let Some(limit) = limit {
-            matching_ids.extend(evs.filter(|ev| !ev.is_expired_at(now)).take(limit))
-        } else {
-            matching_ids.extend(evs.filter(|ev| !ev.is_expired_at(now)))
+        let f_fn = |ev: &&Arc<Event>| !ev.is_expired_at(Timestamp::now());
+        match (exclude_expired, limit) {
+            (true, None) => matching_ids.extend(evs.filter(f_fn)),
+            (true, Some(limit)) => matching_ids.extend(evs.filter(f_fn).take(limit)),
+            (false, None) => matching_ids.extend(evs),
+            (false, Some(limit)) => matching_ids.extend(evs.take(limit)),
         }
 
         InternalQueryResult::Set(matching_ids)
@@ -585,7 +586,7 @@ impl MemoryStore {
 
     /// Query
     pub fn query<'a>(&'a self, filter: Filter) -> Box<dyn Iterator<Item = &'a Event> + 'a> {
-        match self.internal_query(filter) {
+        match self.internal_query(filter, true) {
             InternalQueryResult::All => {
                 let now = Timestamp::now();
                 Box::new(
@@ -601,7 +602,7 @@ impl MemoryStore {
 
     /// Count events
     pub fn count(&self, filter: Filter) -> usize {
-        match self.internal_query(filter) {
+        match self.internal_query(filter, true) {
             InternalQueryResult::All => {
                 let now = Timestamp::now();
                 self.events
@@ -614,7 +615,7 @@ impl MemoryStore {
     }
 
     pub fn negentropy_items(&self, filter: Filter) -> Vec<(EventId, Timestamp)> {
-        match self.internal_query(filter) {
+        match self.internal_query(filter, true) {
             InternalQueryResult::All => {
                 let now = Timestamp::now();
                 self.events
@@ -648,7 +649,7 @@ impl MemoryStore {
     }
 
     pub fn delete(&mut self, filter: Filter) {
-        match self.internal_query(filter) {
+        match self.internal_query(filter, false) {
             InternalQueryResult::All => {
                 self.clear();
             }
