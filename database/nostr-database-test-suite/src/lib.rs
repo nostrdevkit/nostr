@@ -1162,6 +1162,101 @@ macro_rules! database_unit_tests {
                 "The live event should be returned"
             );
 
+            // Expired event is hidden from negentropy items
+            let negentropy_items = store
+                .negentropy_items(Filter::new().author(keys.public_key()))
+                .await
+                .unwrap();
+            assert_eq!(
+                negentropy_items.len(),
+                1,
+                "Only the live event should be in negentropy items"
+            );
+            assert_eq!(
+                negentropy_items[0].0, live_event.id,
+                "The live event should be in negentropy items"
+            );
+
+            // Expired events can also be deleted via request to vanish (NIP-62)
+            if features.request_to_vanish {
+                let vanish_keys = Keys::generate();
+                let vanished_expired_event = EventBuilder::new(Kind::TextNote)
+                    .content("Expired and vanished")
+                    .tag(Nip40Tag::Expiration(Timestamp::now() - 10))
+                    .finalize(&vanish_keys)
+                    .unwrap();
+
+                assert!(
+                    store
+                        .save_event(&vanished_expired_event)
+                        .await
+                        .unwrap()
+                        .is_success(),
+                    "Failed to save expired event"
+                );
+                assert_eq!(
+                    store.check_id(&vanished_expired_event.id).await.unwrap(),
+                    DatabaseEventStatus::Expired,
+                    "Stored expired event should be reported as expired"
+                );
+
+                let request_to_vanish = VanishRequest::new(VanishTarget::AllRelays)
+                    .finalize(&vanish_keys)
+                    .unwrap();
+                assert!(
+                    store
+                        .save_event(&request_to_vanish)
+                        .await
+                        .unwrap()
+                        .is_success(),
+                    "Failed to save request to vanish event"
+                );
+                assert_eq!(
+                    store.check_id(&vanished_expired_event.id).await.unwrap(),
+                    DatabaseEventStatus::NotExistent,
+                    "Expired event should be deleted by request to vanish"
+                );
+            }
+
+            // Expired events can still be deleted by a NIP-09 deletion event
+            let deletion_keys = Keys::generate();
+            let deletion_target = EventBuilder::new(Kind::TextNote)
+                .content("Expired and deleted")
+                .tag(Nip40Tag::Expiration(Timestamp::now() - 10))
+                .finalize(&deletion_keys)
+                .unwrap();
+            assert!(
+                store
+                    .save_event(&deletion_target)
+                    .await
+                    .unwrap()
+                    .is_success(),
+                "Failed to save expired event"
+            );
+            assert_eq!(
+                store.check_id(&deletion_target.id).await.unwrap(),
+                DatabaseEventStatus::Expired,
+                "Stored expired event should be reported as expired"
+            );
+
+            let deletion_event = EventDeletionRequest::new()
+                .id(deletion_target.id)
+                .finalize(&deletion_keys)
+                .unwrap();
+            assert!(
+                store
+                    .save_event(&deletion_event)
+                    .await
+                    .unwrap()
+                    .is_success(),
+                "Failed to save deletion event"
+            );
+            assert_eq!(
+                store.check_id(&deletion_target.id).await.unwrap(),
+                DatabaseEventStatus::Deleted,
+                "Expired event should be deleted by NIP-09 deletion event"
+            );
+
             // Garbage collect expired events
             store.collect_garbage().await.unwrap();
 
