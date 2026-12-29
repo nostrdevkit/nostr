@@ -122,6 +122,9 @@ pub enum ErrorCode {
     /// An internal error
     #[serde(rename = "INTERNAL")]
     Internal,
+    /// The encryption type of the request is not supported by the wallet service
+    #[serde(rename = "UNSUPPORTED_ENCRYPTION")]
+    UnsupportedEncryption,
     /// Other error
     #[serde(rename = "OTHER")]
     Other,
@@ -2504,6 +2507,20 @@ mod tests {
         assert_eq!(
             Notification::from_event(&uri, &notification_event).unwrap(),
             notification
+        );
+    }
+
+    #[test]
+    fn test_parse_unsupported_encryption_error() {
+        let json: &str = r#"{"result_type":"pay_invoice","error":{"code":"UNSUPPORTED_ENCRYPTION","message":"nip04 is not supported"},"result":null}"#;
+        let response: Response = Response::from_json(json).unwrap();
+        let error: NIP47Error = response.error.unwrap();
+
+        assert_eq!(error.code, ErrorCode::UnsupportedEncryption);
+        assert_eq!(error.message, "nip04 is not supported");
+        assert_eq!(
+            serde_json::to_string(&error.code).unwrap(),
+            r#""UNSUPPORTED_ENCRYPTION""#
         );
     }
 }
