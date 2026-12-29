@@ -154,6 +154,8 @@ pub(crate) struct MemoryStore {
     deleted_ids: HashSet<EventId>,
     deleted_coordinates: HashMap<Coordinate, Timestamp>,
     vanished_public_keys: HashSet<PublicKey>,
+    /// id -> NIP-40 expiration timestamp
+    expired_events: HashMap<EventId, Timestamp>,
 }
 
 impl MemoryStore {
@@ -178,13 +180,13 @@ impl MemoryStore {
         self.vanished_public_keys.contains(pubkey)
     }
 
-    fn internal_index_event(&mut self, event: &Event, now: Timestamp) -> SaveEventStatus {
+    fn internal_index_event(&mut self, event: &Event) -> SaveEventStatus {
         // Check if was already added
         if self.ids.contains_key(&event.id) {
             return SaveEventStatus::Rejected(RejectedReason::Duplicate);
         }
 
-        // Check if was deleted or is expired
+        // Check if was deleted
         if self.deleted_ids.contains(&event.id) {
             return SaveEventStatus::Rejected(RejectedReason::Deleted);
         }
@@ -201,10 +203,6 @@ impl MemoryStore {
                     return SaveEventStatus::Rejected(RejectedReason::Deleted);
                 }
             }
-        }
-
-        if event.is_expired_at(now) {
-            return SaveEventStatus::Rejected(RejectedReason::Expired);
         }
 
         let mut to_discard: HashSet<EventId> = HashSet::new();
@@ -344,10 +342,14 @@ impl MemoryStore {
                         .or_default()
                         .insert(e);
                 }
+
+                if let Some(timestamp) = event.tags.expiration() {
+                    self.expired_events.insert(event.id, timestamp);
+                }
             }
 
             if let Some(event) = pop {
-                self.discard_event(event);
+                self.discard_event(event.id);
             }
         }
 
@@ -366,34 +368,20 @@ impl MemoryStore {
         self.delete(Filter::new().kind(Kind::GiftWrap).pubkey(*pubkey));
     }
 
-    fn discard_events(&mut self, ids: HashSet<EventId>) {
-        for id in ids.iter() {
-            if let Some(ev) = self.ids.remove(id) {
-                self.events.remove(&ev);
-
-                if let Some(set) = self.author_index.get_mut(&ev.pubkey) {
-                    set.remove(&ev);
-                }
-
-                if ev.kind.is_addressable() {
-                    if let Some(identifier) = ev.tags.identifier() {
-                        self.param_replaceable_index.remove(&(
-                            ev.kind,
-                            ev.pubkey,
-                            identifier.to_string(),
-                        ));
-                    }
-                }
-
-                if let Some(set) = self.kind_author_index.get_mut(&(ev.kind, ev.pubkey)) {
-                    set.remove(&ev);
-                }
-            }
+    fn discard_events<I>(&mut self, ids: I)
+    where
+        I: IntoIterator<Item = EventId>,
+    {
+        for id in ids.into_iter() {
+            self.discard_event(id);
         }
     }
 
-    fn discard_event(&mut self, ev: DatabaseEvent) {
-        self.ids.remove(&ev.id);
+    fn discard_event(&mut self, event_id: EventId) {
+        let Some(ev) = self.ids.remove(&event_id) else {
+            return;
+        };
+        self.events.remove(&ev);
 
         if let Some(set) = self.author_index.get_mut(&ev.pubkey) {
             set.remove(&ev);
@@ -409,6 +397,8 @@ impl MemoryStore {
         if let Some(set) = self.kind_author_index.get_mut(&(ev.kind, ev.pubkey)) {
             set.remove(&ev);
         }
+
+        self.expired_events.remove(&ev.id);
     }
 
     /// Import [Event]
@@ -419,8 +409,7 @@ impl MemoryStore {
         if event.kind.is_ephemeral() {
             return SaveEventStatus::Rejected(RejectedReason::Ephemeral);
         }
-        let now = Timestamp::now();
-        self.internal_index_event(event, now)
+        self.internal_index_event(event)
     }
 
     /// Query by public key
@@ -567,10 +556,11 @@ impl MemoryStore {
             QueryPattern::Generic(filter) => Box::new(self.internal_generic_query(*filter)),
         };
 
+        let now = Timestamp::now();
         if let Some(limit) = limit {
-            matching_ids.extend(evs.take(limit))
+            matching_ids.extend(evs.filter(|ev| !ev.is_expired_at(now)).take(limit))
         } else {
-            matching_ids.extend(evs)
+            matching_ids.extend(evs.filter(|ev| !ev.is_expired_at(now)))
         }
 
         InternalQueryResult::Set(matching_ids)
@@ -589,7 +579,15 @@ impl MemoryStore {
     /// Query
     pub fn query<'a>(&'a self, filter: Filter) -> Box<dyn Iterator<Item = &'a Event> + 'a> {
         match self.internal_query(filter) {
-            InternalQueryResult::All => Box::new(self.events.iter().map(|ev| ev.as_ref())),
+            InternalQueryResult::All => {
+                let now = Timestamp::now();
+                Box::new(
+                    self.events
+                        .iter()
+                        .filter(move |ev| !ev.is_expired_at(now))
+                        .map(|ev| ev.as_ref()),
+                )
+            }
             InternalQueryResult::Set(set) => Box::new(set.into_iter().map(|ev| ev.as_ref())),
         }
     }
@@ -597,25 +595,30 @@ impl MemoryStore {
     /// Count events
     pub fn count(&self, filter: Filter) -> usize {
         match self.internal_query(filter) {
-            InternalQueryResult::All => self.events.len(),
+            InternalQueryResult::All => {
+                let now = Timestamp::now();
+                self.events
+                    .iter()
+                    .filter(|ev| !ev.is_expired_at(now))
+                    .count()
+            }
             InternalQueryResult::Set(set) => set.len(),
         }
     }
 
     pub fn negentropy_items(&self, filter: Filter) -> Vec<(EventId, Timestamp)> {
-        let now = Timestamp::now();
         match self.internal_query(filter) {
-            InternalQueryResult::All => self
-                .events
-                .iter()
-                .filter(|event| !event.is_expired_at(now))
-                .map(|ev| (ev.id, ev.created_at))
-                .collect(),
-            InternalQueryResult::Set(set) => set
-                .into_iter()
-                .filter(|event| !event.is_expired_at(now))
-                .map(|ev| (ev.id, ev.created_at))
-                .collect(),
+            InternalQueryResult::All => {
+                let now = Timestamp::now();
+                self.events
+                    .iter()
+                    .filter(|event| !event.is_expired_at(now))
+                    .map(|ev| (ev.id, ev.created_at))
+                    .collect()
+            }
+            InternalQueryResult::Set(set) => {
+                set.into_iter().map(|ev| (ev.id, ev.created_at)).collect()
+            }
         }
     }
 
@@ -647,6 +650,22 @@ impl MemoryStore {
                 self.discard_events(ids);
             }
         }
+    }
+
+    pub fn collect_garbage(&mut self) {
+        let now = Timestamp::now();
+        let mut expired_events = Vec::new();
+
+        // Drain expired events
+        self.expired_events.retain(|event_id, expired_at| {
+            if now >= *expired_at {
+                expired_events.push(*event_id);
+                return false;
+            }
+            true
+        });
+
+        self.discard_events(expired_events);
     }
 
     pub fn clear(&mut self) {

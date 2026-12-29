@@ -71,7 +71,7 @@ impl NostrDatabase for MemoryDatabase {
     fn features(&self) -> Features {
         Features {
             persistent: false,
-            event_expiration: false,
+            event_expiration: true,
             full_text_search: true,
             request_to_vanish: true,
         }
@@ -151,6 +151,14 @@ impl NostrDatabase for MemoryDatabase {
         Box::pin(async move {
             let mut store = self.store.write().await;
             store.delete(filter);
+            Ok(())
+        })
+    }
+
+    fn collect_garbage(&self) -> Pin<Box<dyn Future<Output = Result<(), Error>> + Send + '_>> {
+        Box::pin(async move {
+            let mut store = self.store.write().await;
+            store.collect_garbage();
             Ok(())
         })
     }
