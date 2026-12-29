@@ -123,7 +123,7 @@ impl Store {
             let mut events: BTreeSet<Event> = BTreeSet::new();
 
             let txn: RoTxn = db.read_txn()?;
-            let output = db.query(&txn, filter)?;
+            let output = db.query(&txn, filter, true)?;
             let now = Timestamp::now();
 
             events.extend(
@@ -145,7 +145,7 @@ impl Store {
     ) -> Result<Vec<(EventId, Timestamp)>, StoreError> {
         self.interact(move |db| {
             let txn = db.read_txn()?;
-            let events = db.query(&txn, filter)?;
+            let events = db.query(&txn, filter, true)?;
             let now = Timestamp::now();
             let items = events
                 .into_iter()

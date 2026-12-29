@@ -649,7 +649,7 @@ impl Lmdb {
     pub fn delete(&self, txn: &mut RwTxn, filter: Filter) -> Result<(), StoreError> {
         // First, collect all deletion info while we have immutable borrows
         let indexes: Vec<EventIndexKeys> = {
-            let events = self.query(txn, filter)?;
+            let events = self.query(txn, filter, false)?;
             events
                 .into_iter()
                 .map(|event| EventIndexKeys::new(event))
@@ -709,7 +709,7 @@ impl Lmdb {
 
         if !can_fast_count {
             // Complex filter - need to iterate
-            return Ok(self.query(txn, filter)?.count());
+            return Ok(self.query(txn, filter, true)?.count());
         }
 
         // Empty filter with maybe a limit
@@ -746,6 +746,7 @@ impl Lmdb {
         &'a self,
         txn: &'a RoTxn,
         filter: Filter,
+        exclude_expired: bool,
     ) -> Result<Box<dyn Iterator<Item = DatabaseEvent<'a>> + 'a>, StoreError> {
         if let (Some(since), Some(until)) = (filter.since, filter.until) {
             if since > until {
@@ -769,30 +770,74 @@ impl Lmdb {
 
         // Query by pattern
         match pattern {
-            QueryFilterPattern::Ids => self.query_by_ids(txn, filter, limit, &mut output)?,
-            QueryFilterPattern::AuthorsAndKinds => {
-                self.query_by_authors_and_kinds(txn, filter, since, until, limit, &mut output)?
+            QueryFilterPattern::Ids => {
+                self.query_by_ids(txn, filter, limit, &mut output, exclude_expired)?
             }
-            QueryFilterPattern::AuthorsAndTags => {
-                self.query_by_authors_and_tags(txn, filter, since, until, limit, &mut output)?
-            }
-            QueryFilterPattern::AuthorKindsAndTags => {
-                self.query_by_authors_kinds_and_tags(txn, filter, since, until, limit, &mut output)?
-            }
-            QueryFilterPattern::KindsAndTags => {
-                self.query_by_kinds_and_tags(txn, filter, since, until, limit, &mut output)?
-            }
-            QueryFilterPattern::Tags => {
-                self.query_by_tags(txn, filter, since, until, limit, &mut output)?
-            }
-            QueryFilterPattern::Authors => {
-                self.query_by_authors(txn, filter, since, until, limit, &mut output)?
-            }
-            QueryFilterPattern::Kinds => {
-                self.query_by_kinds(txn, filter, since, until, limit, &mut output)?
-            }
+            QueryFilterPattern::AuthorsAndKinds => self.query_by_authors_and_kinds(
+                txn,
+                filter,
+                since,
+                until,
+                limit,
+                &mut output,
+                exclude_expired,
+            )?,
+            QueryFilterPattern::AuthorsAndTags => self.query_by_authors_and_tags(
+                txn,
+                filter,
+                since,
+                until,
+                limit,
+                &mut output,
+                exclude_expired,
+            )?,
+            QueryFilterPattern::AuthorKindsAndTags => self.query_by_authors_kinds_and_tags(
+                txn,
+                filter,
+                since,
+                until,
+                limit,
+                &mut output,
+                exclude_expired,
+            )?,
+            QueryFilterPattern::KindsAndTags => self.query_by_kinds_and_tags(
+                txn,
+                filter,
+                since,
+                until,
+                limit,
+                &mut output,
+                exclude_expired,
+            )?,
+            QueryFilterPattern::Tags => self.query_by_tags(
+                txn,
+                filter,
+                since,
+                until,
+                limit,
+                &mut output,
+                exclude_expired,
+            )?,
+            QueryFilterPattern::Authors => self.query_by_authors(
+                txn,
+                filter,
+                since,
+                until,
+                limit,
+                &mut output,
+                exclude_expired,
+            )?,
+            QueryFilterPattern::Kinds => self.query_by_kinds(
+                txn,
+                filter,
+                since,
+                until,
+                limit,
+                &mut output,
+                exclude_expired,
+            )?,
             QueryFilterPattern::Scraping => {
-                return self.query_by_scraping(txn, filter, since, until, limit);
+                return self.query_by_scraping(txn, filter, since, until, limit, exclude_expired);
             }
         }
 
@@ -809,8 +854,14 @@ impl Lmdb {
         filter: DatabaseFilter,
         limit: Option<usize>,
         output: &mut BTreeSet<DatabaseEvent<'a>>,
+        exclude_expired: bool,
     ) -> Result<(), StoreError> {
-        let now = Timestamp::now();
+        let now = if exclude_expired {
+            Timestamp::now()
+        } else {
+            Timestamp::zero()
+        };
+
         // Fetch by id
         for id in filter.ids.iter() {
             // Check if limit is set
@@ -822,7 +873,7 @@ impl Lmdb {
             }
 
             if let Some(event) = self.get_event_by_id(txn, id)? {
-                if filter.match_event(&event) && !event.is_expired_at(now) {
+                if filter.match_event(&event) && (!exclude_expired || !event.is_expired_at(now)) {
                     output.insert(event);
                 }
             }
@@ -839,11 +890,16 @@ impl Lmdb {
         until: Timestamp,
         limit: Option<usize>,
         output: &mut BTreeSet<DatabaseEvent<'a>>,
+        exclude_expired: bool,
     ) -> Result<(), StoreError> {
         // We may bring since forward if we hit the limit without going back that
         // far, so we use a mutable since:
         let mut since: Timestamp = since;
-        let now = Timestamp::now();
+        let now = if exclude_expired {
+            Timestamp::now()
+        } else {
+            Timestamp::zero()
+        };
 
         for author in filter.authors.iter() {
             for kind in filter.kinds.iter() {
@@ -866,7 +922,8 @@ impl Lmdb {
                     }
 
                     // check against the rest of the filter
-                    if filter.match_event(&event) && !event.is_expired_at(now) {
+                    if filter.match_event(&event) && (!exclude_expired || !event.is_expired_at(now))
+                    {
                         let created_at = event.created_at;
 
                         // Accept the event
@@ -908,6 +965,7 @@ impl Lmdb {
         until: Timestamp,
         limit: Option<usize>,
         output: &mut BTreeSet<DatabaseEvent<'a>>,
+        exclude_expired: bool,
     ) -> Result<(), StoreError> {
         // We may bring since forward if we hit the limit without going back that
         // far, so we use a mutable since:
@@ -922,7 +980,15 @@ impl Lmdb {
                             let (_k, v) = res.ok()?;
                             Some(v)
                         });
-                    self.iterate_filter_until_limit(txn, &filter, iter, &mut since, limit, output)?;
+                    self.iterate_filter_until_limit(
+                        txn,
+                        &filter,
+                        iter,
+                        &mut since,
+                        limit,
+                        output,
+                        exclude_expired,
+                    )?;
                 }
             }
         }
@@ -938,6 +1004,7 @@ impl Lmdb {
         until: Timestamp,
         limit: Option<usize>,
         output: &mut BTreeSet<DatabaseEvent<'a>>,
+        exclude_expired: bool,
     ) -> Result<(), StoreError> {
         // We may bring since forward if we hit the limit without going back that
         // far, so we use a mutable since:
@@ -974,7 +1041,13 @@ impl Lmdb {
                         let iter = atc_set.intersection(&akc_set).copied();
 
                         self.iterate_filter_until_limit(
-                            txn, &filter, iter, &mut since, limit, output,
+                            txn,
+                            &filter,
+                            iter,
+                            &mut since,
+                            limit,
+                            output,
+                            exclude_expired,
                         )?;
                     }
                 }
@@ -992,6 +1065,7 @@ impl Lmdb {
         until: Timestamp,
         limit: Option<usize>,
         output: &mut BTreeSet<DatabaseEvent<'a>>,
+        exclude_expired: bool,
     ) -> Result<(), StoreError> {
         // We may bring since forward if we hit the limit without going back that
         // far, so we use a mutable since:
@@ -1006,7 +1080,15 @@ impl Lmdb {
                             let (_k, v) = res.ok()?;
                             Some(v)
                         });
-                    self.iterate_filter_until_limit(txn, &filter, iter, &mut since, limit, output)?;
+                    self.iterate_filter_until_limit(
+                        txn,
+                        &filter,
+                        iter,
+                        &mut since,
+                        limit,
+                        output,
+                        exclude_expired,
+                    )?;
                 }
             }
         }
@@ -1022,6 +1104,7 @@ impl Lmdb {
         until: Timestamp,
         limit: Option<usize>,
         output: &mut BTreeSet<DatabaseEvent<'a>>,
+        exclude_expired: bool,
     ) -> Result<(), StoreError> {
         // We may bring since forward if we hit the limit without going back that
         // far, so we use a mutable since:
@@ -1035,7 +1118,15 @@ impl Lmdb {
                         let (_k, v) = res.ok()?;
                         Some(v)
                     });
-                self.iterate_filter_until_limit(txn, &filter, iter, &mut since, limit, output)?;
+                self.iterate_filter_until_limit(
+                    txn,
+                    &filter,
+                    iter,
+                    &mut since,
+                    limit,
+                    output,
+                    exclude_expired,
+                )?;
             }
         }
 
@@ -1050,6 +1141,7 @@ impl Lmdb {
         until: Timestamp,
         limit: Option<usize>,
         output: &mut BTreeSet<DatabaseEvent<'a>>,
+        exclude_expired: bool,
     ) -> Result<(), StoreError> {
         // We may bring since forward if we hit the limit without going back that
         // far, so we use a mutable since:
@@ -1060,7 +1152,15 @@ impl Lmdb {
                 let (_k, v) = res.ok()?;
                 Some(v)
             });
-            self.iterate_filter_until_limit(txn, &filter, iter, &mut since, limit, output)?;
+            self.iterate_filter_until_limit(
+                txn,
+                &filter,
+                iter,
+                &mut since,
+                limit,
+                output,
+                exclude_expired,
+            )?;
         }
 
         Ok(())
@@ -1074,6 +1174,7 @@ impl Lmdb {
         until: Timestamp,
         limit: Option<usize>,
         output: &mut BTreeSet<DatabaseEvent<'a>>,
+        exclude_expired: bool,
     ) -> Result<(), StoreError> {
         // We may bring since forward if we hit the limit without going back that
         // far, so we use a mutable since:
@@ -1084,7 +1185,15 @@ impl Lmdb {
                 let (_k, v) = res.ok()?;
                 Some(v)
             });
-            self.iterate_filter_until_limit(txn, &filter, iter, &mut since, limit, output)?;
+            self.iterate_filter_until_limit(
+                txn,
+                &filter,
+                iter,
+                &mut since,
+                limit,
+                output,
+                exclude_expired,
+            )?;
         }
 
         Ok(())
@@ -1100,8 +1209,13 @@ impl Lmdb {
         since: Timestamp,
         until: Timestamp,
         limit: Option<usize>,
+        exclude_expired: bool,
     ) -> Result<Box<dyn Iterator<Item = DatabaseEvent<'a>> + 'a>, StoreError> {
-        let now = Timestamp::now();
+        let now = if exclude_expired {
+            Timestamp::now()
+        } else {
+            Timestamp::zero()
+        };
         // Iterate over created _at index, so events are already sorted
         Ok(Box::new(
             self.ci_iter(txn, since, until)?
@@ -1109,7 +1223,8 @@ impl Lmdb {
                     let (_key, value) = res.ok()?;
                     let event: DatabaseEvent = self.get_event_by_id(txn, value).ok()??;
 
-                    if filter.match_event(&event) && !event.is_expired_at(now) {
+                    if filter.match_event(&event) && (!exclude_expired || !event.is_expired_at(now))
+                    {
                         Some(event)
                     } else {
                         None
@@ -1127,12 +1242,17 @@ impl Lmdb {
         since: &mut Timestamp,
         limit: Option<usize>,
         output: &mut BTreeSet<DatabaseEvent<'a>>,
+        exclude_expired: bool,
     ) -> Result<(), StoreError>
     where
         I: IntoIterator<Item = &'i [u8]>,
     {
         let mut count: usize = 0;
-        let now = Timestamp::now();
+        let now = if exclude_expired {
+            Timestamp::now()
+        } else {
+            Timestamp::zero()
+        };
 
         for id in iter {
             // Get event by ID
@@ -1143,7 +1263,7 @@ impl Lmdb {
             }
 
             // check against the rest of the filter
-            if filter.match_event(&event) && !event.is_expired_at(now) {
+            if filter.match_event(&event) && (!exclude_expired || !event.is_expired_at(now)) {
                 let created_at = event.created_at;
 
                 // Accept the event
@@ -1955,7 +2075,7 @@ mod tests {
                 Filter::new().id(unrelated.id),
                 Filter::new().author(unrelated.pubkey),
             ] {
-                let mut events = lmdb.query(&txn, filter).unwrap();
+                let mut events = lmdb.query(&txn, filter, true).unwrap();
                 assert_eq!(events.next().unwrap().id, unrelated.id.as_bytes());
                 assert!(events.next().is_none());
             }
@@ -1992,7 +2112,7 @@ mod tests {
                 .unwrap()
         );
         assert!(
-            lmdb.query(&txn, Filter::new().id(unrelated.id))
+            lmdb.query(&txn, Filter::new().id(unrelated.id), true)
                 .unwrap()
                 .next()
                 .is_none()
@@ -2187,15 +2307,15 @@ mod tests {
 
             // Verify kc_index was populated by querying by kind
             let filter = Filter::new().kind(Kind::from(1));
-            let results: Vec<DatabaseEvent> = lmdb.query(&txn, filter).unwrap().collect();
+            let results: Vec<DatabaseEvent> = lmdb.query(&txn, filter, true).unwrap().collect();
             assert_eq!(results.len(), 2, "Should find 2 events of kind 1");
 
             let filter = Filter::new().kind(Kind::from(3));
-            let results: Vec<DatabaseEvent> = lmdb.query(&txn, filter).unwrap().collect();
+            let results: Vec<DatabaseEvent> = lmdb.query(&txn, filter, true).unwrap().collect();
             assert_eq!(results.len(), 1, "Should find 1 event of kind 3");
 
             let filter = Filter::new().kind(Kind::from(5));
-            let results: Vec<DatabaseEvent> = lmdb.query(&txn, filter).unwrap().collect();
+            let results: Vec<DatabaseEvent> = lmdb.query(&txn, filter, true).unwrap().collect();
             assert_eq!(results.len(), 1, "Should find 1 event of kind 5");
 
             // Verify kc_index has entries
