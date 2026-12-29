@@ -654,20 +654,12 @@ impl NostrDatabase for NostrSqlite {
                         Ok((
                             row.get::<_, Vec<u8>>("id")?,
                             row.get::<_, i64>("created_at")?,
-                            row.get::<_, String>("tags")?,
                         ))
                     })?;
-                    let now = Timestamp::now();
                     let mut items = Vec::new();
 
                     for row in rows {
-                        let (id, created_at, tags) = row?;
-                        let tags: Tags = serde_json::from_str(&tags)?;
-
-                        if tags.expiration().is_some_and(|expiration| expiration < now) {
-                            continue;
-                        }
-
+                        let (id, created_at) = row?;
                         items.push((EventId::from_slice(&id)?, created_at.try_into()?));
                     }
 
@@ -747,37 +739,38 @@ struct FilterQuery {
 }
 
 fn build_filter(filter: &Filter, select_clause: SqlSelectClause) -> FilterQuery {
+    let now = i64::try_from(Timestamp::now().as_secs()).unwrap_or(i64::MAX);
+
     // If no filters, simple query without JOIN
     if filter.is_empty() {
         let mut sql = String::from(match select_clause {
             SqlSelectClause::Select => "SELECT * FROM events",
-            SqlSelectClause::Negentropy => "SELECT id, created_at, tags FROM events",
+            SqlSelectClause::Negentropy => "SELECT id, created_at FROM events",
             SqlSelectClause::Count => "SELECT COUNT(*) FROM events",
             SqlSelectClause::Delete => "DELETE FROM events",
         });
 
-        if let SqlSelectClause::Select | SqlSelectClause::Negentropy | SqlSelectClause::Count =
-            select_clause
-        {
-            sql.push_str(" ORDER BY created_at DESC");
-            if let Some(limit) = filter.limit {
-                sql.push_str(" LIMIT ?");
-                return FilterQuery {
-                    sql,
-                    params: vec![Value::Integer(limit as i64)],
-                };
-            }
+        if matches!(select_clause, SqlSelectClause::Delete) {
+            return FilterQuery {
+                sql,
+                params: Vec::new(),
+            };
         }
 
-        return FilterQuery {
-            sql,
-            params: Vec::new(),
-        };
+        sql.push_str(" WHERE NOT EXISTS (SELECT 1 FROM expired_events ee WHERE ee.event_id = events.id AND ee.expires_at <= ?)");
+        sql.push_str(" ORDER BY created_at DESC");
+        let mut params = vec![Value::Integer(now)];
+        if let Some(limit) = filter.limit {
+            sql.push_str(" LIMIT ?");
+            params.push(Value::Integer(limit as i64));
+        }
+
+        return FilterQuery { sql, params };
     }
 
     let mut sql = match select_clause {
         SqlSelectClause::Select => "SELECT DISTINCT e.*".to_string(),
-        SqlSelectClause::Negentropy => "SELECT DISTINCT e.id, e.created_at, e.tags".to_string(),
+        SqlSelectClause::Negentropy => "SELECT DISTINCT e.id, e.created_at".to_string(),
         SqlSelectClause::Count => "SELECT COUNT(DISTINCT e.id)".to_string(),
         // For DELETE, we need to use a subquery because SQLite doesn't support DELETE with JOIN directly
         SqlSelectClause::Delete => {
@@ -819,6 +812,10 @@ fn build_filter(filter: &Filter, select_clause: SqlSelectClause) -> FilterQuery 
 
     // Add all the filter conditions
     add_filter_conditions(filter, &mut query);
+
+    // Exclude expired events from read queries
+    query.sql.push_str(" AND NOT EXISTS (SELECT 1 FROM expired_events ee WHERE ee.event_id = e.id AND ee.expires_at <= ?)");
+    query.params.push(Value::Integer(now));
 
     // Only add ORDER BY and LIMIT for queries that select event data
     query.sql.push_str(" ORDER BY e.created_at DESC");
