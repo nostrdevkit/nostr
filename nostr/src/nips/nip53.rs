@@ -15,9 +15,9 @@ use secp256k1::schnorr::Signature;
 
 use super::nip01::{Coordinate, Nip01Tag};
 use super::util::{
-    invalid_value, missing_tag_kind, missing_value, take_and_parse_from_str,
-    take_and_parse_optional_from_str, take_and_parse_optional_relay_url, take_coordinate,
-    take_event_id, take_optional_string, take_public_key, take_string, take_timestamp, unknown_tag,
+    missing_tag_kind, missing_value, take_and_parse_from_str, take_and_parse_optional_from_str,
+    take_and_parse_optional_relay_url, take_coordinate, take_event_id, take_optional_string,
+    take_public_key, take_string, take_timestamp, unknown_tag,
 };
 use crate::error::{Error, ErrorKind};
 use crate::event::{
@@ -229,11 +229,7 @@ impl_tag_codec_conversions! {
             }
             "t" => {
                 let hashtag: String = take_string(&mut iter, "hashtag")?;
-                if hashtag.chars().any(char::is_uppercase) {
-                    return Err(invalid_value("hashtag contains uppercase characters"));
-                }
-
-                Ok(Self::Hashtag(hashtag))
+                Ok(Self::Hashtag(hashtag.to_lowercase()))
             }
             STREAMING => {
                 let url: Url = take_and_parse_from_str(&mut iter, "streaming URL")?;
@@ -973,6 +969,22 @@ mod tests {
                 (public_key, None)
             ]
         );
+    }
+
+    #[test]
+    fn test_uppercase_hashtag() {
+        let tag = Nip53Tag::parse(["t", "Gaming"]).unwrap();
+        assert_eq!(tag, Nip53Tag::Hashtag(String::from("gaming")));
+
+        let tags: Tags = Tags::parse([
+            vec!["d", "annual-meeting-2025"],
+            vec!["t", "Live"],
+            vec!["t", "gaming"],
+        ])
+        .unwrap();
+        let live_event: LiveEvent = LiveEvent::try_from(tags).unwrap();
+
+        assert_eq!(live_event.hashtags, ["live", "gaming"]);
     }
 
     #[test]

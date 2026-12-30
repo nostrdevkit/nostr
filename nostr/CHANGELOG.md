@@ -65,6 +65,7 @@
 - Treat kind 41 (channel metadata) as regular instead of replaceable
 - Parse NIP-60 token events without the `del` field
 - Parse NIP-53 `p` tags without a role as participants
+- Lowercase NIP-53 hashtags instead of rejecting the whole live event
 - Parse NIP-47 responses with the `UNSUPPORTED_ENCRYPTION` error code
 
 ### Performance
