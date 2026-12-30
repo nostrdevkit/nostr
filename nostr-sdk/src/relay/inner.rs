@@ -2532,7 +2532,7 @@ mod tests {
             .unwrap();
 
         let mut forged_event = valid_event;
-        forged_event.content = String::from("forged");
+        forged_event.content = Content::from("forged");
         assert!(forged_event.verify().is_err());
 
         let result = relay

@@ -317,7 +317,7 @@ impl<'a> From<&'a Event> for DatabaseEvent<'a> {
             created_at: event.created_at,
             kind: event.kind.as_u16(),
             tags: DatabaseTags(InnerTags::Tags(&event.tags)),
-            content: &event.content,
+            content: event.content.as_str(),
             sig: event.sig.as_ref(),
         }
     }

@@ -23,7 +23,9 @@ mod tests {
     use async_wsocket::{ConnectionMode, Message, Url, WebSocket};
     use futures::{SinkExt, StreamExt};
     use negentropy::{Negentropy, NegentropyStorageVector};
-    use nostr::event::{Event, EventBuilder, EventId, FinalizeEvent, IntoEventBuilder, Kind};
+    use nostr::event::{
+        Content, Event, EventBuilder, EventId, FinalizeEvent, IntoEventBuilder, Kind,
+    };
     use nostr::filter::Filter;
     use nostr::key::{Keys, PublicKey};
     use nostr::message::{ClientMessage, MachineReadablePrefix, RelayMessage, SubscriptionId};
@@ -433,7 +435,7 @@ mod tests {
             .content("original")
             .finalize(&keys)
             .unwrap();
-        event.content = String::from("forged");
+        event.content = Content::from("forged");
 
         let err = relay.add_event(event).await.unwrap_err();
         assert_eq!(err.kind(), ErrorKind::Protocol);
@@ -447,7 +449,7 @@ mod tests {
             .content("original")
             .finalize(&keys)
             .unwrap();
-        event.content = String::from("forged");
+        event.content = Content::from("forged");
 
         assert!(!relay.notify_event(event));
     }

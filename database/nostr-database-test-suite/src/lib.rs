@@ -302,7 +302,7 @@ macro_rules! database_unit_tests {
             assert_eq!(results.len(), 1);
             // Verify it's the newer event by content
             let result_event = results.first().expect("Failed to get first event");
-            assert!(result_event.content.contains("Second"));
+            assert!(result_event.content.as_str().contains("Second"));
         }
 
         #[tokio::test]
@@ -338,7 +338,7 @@ macro_rules! database_unit_tests {
             assert_eq!(results.len(), 1);
             // Verify it's the newer event by content
             let result_event = results.first().expect("Failed to get first event");
-            assert_eq!(result_event.content, "Content 2");
+            assert_eq!(result_event.content.as_str(), "Content 2");
         }
 
         #[tokio::test]

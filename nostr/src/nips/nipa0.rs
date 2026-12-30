@@ -72,7 +72,7 @@ mod tests {
         .into_event_builder();
 
         assert_eq!(builder.kind, Kind::VoiceMessageReply);
-        assert_eq!(builder.content, "https://example.com/message.ogg");
+        assert_eq!(builder.content.as_str(), "https://example.com/message.ogg");
         assert!(builder.tags.freeze().iter().any(|tag| tag.kind() == "e"));
     }
 }

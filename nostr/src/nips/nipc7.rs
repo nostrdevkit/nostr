@@ -94,12 +94,12 @@ mod tests {
         let builder = ChatMessageReply::new("reply", &target, None)
             .unwrap()
             .into_event_builder();
-        assert!(has_nostr_event_uri(&builder.content, &target.id));
+        assert!(has_nostr_event_uri(builder.content.as_str(), &target.id));
         assert_eq!(builder.tags.len(), 1);
 
-        let builder = ChatMessageReply::new(builder.content.clone(), &target, None)
+        let builder = ChatMessageReply::new(builder.content.to_string(), &target, None)
             .unwrap()
             .into_event_builder();
-        assert_eq!(builder.content.lines().count(), 2);
+        assert_eq!(builder.content.as_str().lines().count(), 2);
     }
 }

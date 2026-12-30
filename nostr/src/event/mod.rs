@@ -20,6 +20,7 @@ use secp256k1::schnorr;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 mod builder;
+mod content;
 mod id;
 mod kind;
 mod signature;
@@ -27,6 +28,7 @@ mod tags;
 mod unsigned;
 
 pub use self::builder::*;
+pub use self::content::*;
 pub use self::id::*;
 pub use self::kind::*;
 pub use self::signature::*;
@@ -48,7 +50,10 @@ const TAGS: &str = "tags";
 const CONTENT: &str = "content";
 const SIG: &str = "sig";
 
-/// Nostr event
+/// A cheaply cloneable Nostr event.
+///
+/// An owned event holds at most two allocations: one for all the tags and
+/// one for the content (check [`Content`] for more details about allocations).
 #[derive(Clone)]
 #[non_exhaustive] // In the future private fields may be added, so force event construction with `Event::new`.
 pub struct Event {
@@ -63,7 +68,7 @@ pub struct Event {
     /// Tag list
     pub tags: Tags,
     /// Content
-    pub content: String,
+    pub content: Content,
     /// Signature
     pub sig: Signature,
 }
@@ -141,7 +146,7 @@ impl Event {
     ) -> Self
     where
         T: Into<Tags>,
-        S: Into<String>,
+        S: Into<Content>,
     {
         Self {
             id,
@@ -161,7 +166,7 @@ impl Event {
             &self.created_at,
             &self.kind,
             &self.tags,
-            &self.content,
+            self.content.as_str(),
         );
         id == self.id
     }
@@ -272,7 +277,7 @@ impl TryFrom<&Event> for Metadata {
     type Error = Error;
 
     fn try_from(event: &Event) -> Result<Self, Self::Error> {
-        Metadata::from_json(&event.content)
+        Metadata::from_json(event.content.as_str())
     }
 }
 
@@ -284,7 +289,7 @@ struct EventIntermediate<'a> {
     pub created_at: Timestamp,
     pub kind: Kind,
     pub tags: Cow<'a, Tags>,
-    pub content: Cow<'a, str>,
+    pub content: Cow<'a, Content>,
     pub sig: Signature,
 }
 
@@ -554,8 +559,17 @@ mod tests {
 
     #[test]
     #[cfg(feature = "std")]
-    fn test_event_allocations_with_content_and_tags() {
+    fn test_event_allocations_with_small_content_and_tags() {
         let json: &str = r#"{"id":"3e9e9c2fbf263590860a9c60a7de6b0d166230a5a15aa8dcdb70f537cec9807a","pubkey":"3bbddb5c7233ad993b41cb639e63122120f391b8580a9b83aae33c648230e0a3","created_at":1716508454,"kind":7,"sig":"3f2ba6d713e4851500b81de2d2ef44b72f1eff061898bf8488e74f7e4ed141b0dadab4c3a9c6b237f3a6db83171bd41eafd7ab973f6fb067a4305e95abeadeee","tags":[["e","e1e786c60ed884b6e784712aaf70e63b848b7403ef651b52b701d87739ea1808","","","04c915daefee38317fa734444acee390a8269fe5810b2241e5e6dd343dfbecc9"],["p","04c915daefee38317fa734444acee390a8269fe5810b2241e5e6dd343dfbecc9"]],"content":"+"}"#;
+
+        let (_event, delta) = allocation_delta(|| Event::from_json(json).unwrap());
+        assert_eq!(delta, 1);
+    }
+
+    #[test]
+    #[cfg(feature = "std")]
+    fn test_event_allocations_with_large_content_and_tags() {
+        let json: &str = r#"{"id":"3e9e9c2fbf263590860a9c60a7de6b0d166230a5a15aa8dcdb70f537cec9807a","pubkey":"3bbddb5c7233ad993b41cb639e63122120f391b8580a9b83aae33c648230e0a3","created_at":1716508454,"kind":7,"sig":"3f2ba6d713e4851500b81de2d2ef44b72f1eff061898bf8488e74f7e4ed141b0dadab4c3a9c6b237f3a6db83171bd41eafd7ab973f6fb067a4305e95abeadeee","tags":[["e","e1e786c60ed884b6e784712aaf70e63b848b7403ef651b52b701d87739ea1808","","","04c915daefee38317fa734444acee390a8269fe5810b2241e5e6dd343dfbecc9"],["p","04c915daefee38317fa734444acee390a8269fe5810b2241e5e6dd343dfbecc9"]],"content":"+++++++++++++++++++++++++++++++++++"}"#;
 
         let (_event, delta) = allocation_delta(|| Event::from_json(json).unwrap());
         assert_eq!(delta, 2);
@@ -609,6 +623,33 @@ mod benches {
         let event = Event::from_json(json).unwrap();
         bh.iter(|| {
             black_box(event.as_json());
+        });
+    }
+
+    #[bench]
+    pub fn clone_event(bh: &mut Bencher) {
+        let json = r#"{
+  "id": "7c9093cb5aa056f994da84b8200de3a1941d25040584c887d7d35e5d0b0fb00c",
+  "pubkey": "68d81165918100b7da43fc28f7d1fc12554466e1115886b9e7bb326f65ec4272",
+  "created_at": 1735659740,
+  "kind": 0,
+  "tags": [
+    [
+      "alt",
+      "User profile for Yuki Kishimoto"
+    ],
+    [
+      "i",
+      "github:yukibtc",
+      "69d9980b6e6b5d77a3e1e369ccaca9ba"
+    ]
+  ],
+  "content": "{\"banner\":\"https://i.imgur.com/f1h1GgJ.jpg\",\"website\":\"https://yukikishimoto.com\",\"nip05\":\"_@yukikishimoto.com\",\"picture\":\"https://yukikishimoto.com/images/avatar.jpg\",\"lud16\":\"pay@yukikishimoto.com\",\"display_name\":\"Yuki Kishimoto\",\"about\":\"GitHub: https://github.com/yukibtc\\nPGP: 86F3 105A DFA8 AB58 7268  DCD7 8D3D CD04 2496 19D1\",\"name\":\"Yuki Kishimoto\",\"displayName\":\"Yuki Kishimoto\"}",
+  "sig": "09e2a8b5cc4b9143138400f4ed4d00ccfb543cd9346ac01429ef4124a47284abcb72887d898b22d7433b3d72a7c6627294b64f5e93ed5bd1d27441319758276a"
+}"#;
+        let event = Event::from_json(json).unwrap();
+        bh.iter(|| {
+            black_box(event.clone());
         });
     }
 

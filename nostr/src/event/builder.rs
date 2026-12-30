@@ -5,12 +5,11 @@
 //! Event builder
 
 use alloc::boxed::Box;
-use alloc::string::String;
 use core::future::Future;
 use core::pin::Pin;
 
 use super::{
-    AsyncSignEvent, Event, FinalizeEvent, FinalizeEventAsync, FinalizeUnsignedEvent, Kind,
+    AsyncSignEvent, Content, Event, FinalizeEvent, FinalizeEventAsync, FinalizeUnsignedEvent, Kind,
     SignEvent, TagsMut, UnsignedEvent, WriteTag,
 };
 use crate::error::Error;
@@ -79,7 +78,7 @@ pub struct EventBuilder {
     /// Event tags.
     pub tags: TagsMut,
     /// Event content.
-    pub content: String,
+    pub content: Content,
     /// Custom timestamp.
     pub created_at: Option<Timestamp>,
 }
@@ -91,7 +90,7 @@ impl EventBuilder {
         Self {
             kind,
             tags: TagsMut::new(),
-            content: String::new(),
+            content: Content::new(),
             created_at: None,
         }
     }
@@ -134,7 +133,7 @@ impl EventBuilder {
     #[inline]
     pub fn content<T>(mut self, content: T) -> Self
     where
-        T: Into<String>,
+        T: Into<Content>,
     {
         self.content = content.into();
         self

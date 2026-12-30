@@ -81,13 +81,13 @@ impl UnwrappedGift {
 
         // Decrypt and verify seal
         let seal: String = signer
-            .nip44_decrypt(&gift_wrap.pubkey, &gift_wrap.content)
+            .nip44_decrypt(&gift_wrap.pubkey, gift_wrap.content.as_str())
             .map_err(Error::crypto)?;
         let seal: Event = parse_and_verify_seal(seal)?;
 
         // Decrypt rumor
         let rumor: String = signer
-            .nip44_decrypt(&seal.pubkey, &seal.content)
+            .nip44_decrypt(&seal.pubkey, seal.content.as_str())
             .map_err(Error::crypto)?;
 
         parse_unwrapped_gift(seal, rumor)
@@ -109,14 +109,14 @@ impl UnwrappedGift {
 
         // Decrypt and verify seal
         let seal: String = signer
-            .nip44_decrypt_async(&gift_wrap.pubkey, &gift_wrap.content)
+            .nip44_decrypt_async(&gift_wrap.pubkey, gift_wrap.content.as_str())
             .await
             .map_err(Error::crypto)?;
         let seal: Event = parse_and_verify_seal(seal)?;
 
         // Decrypt rumor
         let rumor: String = signer
-            .nip44_decrypt_async(&seal.pubkey, &seal.content)
+            .nip44_decrypt_async(&seal.pubkey, seal.content.as_str())
             .await
             .map_err(Error::crypto)?;
 
@@ -490,7 +490,7 @@ mod tests {
         let unwrapped = extract_rumor(&receiver_keys, &event).unwrap();
         assert_eq!(unwrapped.sender, sender_keys.public_key());
         assert_eq!(unwrapped.rumor.kind, Kind::TextNote);
-        assert_eq!(unwrapped.rumor.content, "Test");
+        assert_eq!(unwrapped.rumor.content.as_str(), "Test");
         assert!(unwrapped.rumor.tags.is_empty());
         assert!(extract_rumor(&sender_keys, &event).is_err());
 
@@ -542,7 +542,7 @@ mod tests {
         let unwrapped = extract_rumor_async(&receiver_keys, &event).await.unwrap();
         assert_eq!(unwrapped.sender, sender_keys.public_key());
         assert_eq!(unwrapped.rumor.kind, Kind::TextNote);
-        assert_eq!(unwrapped.rumor.content, "Test");
+        assert_eq!(unwrapped.rumor.content.as_str(), "Test");
     }
 
     #[test]

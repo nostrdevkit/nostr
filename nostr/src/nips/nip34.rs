@@ -929,7 +929,7 @@ mod tests {
         let event: Event = repo.finalize(&keys).unwrap();
 
         assert_eq!(event.kind, Kind::GitIssue);
-        assert_eq!(event.content, "My issue content");
+        assert_eq!(event.content.as_str(), "My issue content");
 
         let tags = Tags::parse([
             vec![
@@ -977,7 +977,7 @@ mod tests {
         let event: Event = repo.finalize(&keys).unwrap();
 
         assert_eq!(event.kind, Kind::GitPatch);
-        assert_eq!(event.content, "<patch>");
+        assert_eq!(event.content.as_str(), "<patch>");
 
         let tags = Tags::parse([
             vec![

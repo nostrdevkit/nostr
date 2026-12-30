@@ -66,15 +66,18 @@ impl EventId {
     }
 
     #[must_use]
-    pub(crate) fn compute_staged(
+    pub(crate) fn compute_staged<C>(
         public_key: &PublicKey,
         created_at: &Timestamp,
         kind: &Kind,
         tags: &TagsMut,
-        content: &str,
-    ) -> Self {
+        content: C,
+    ) -> Self
+    where
+        C: AsRef<str>,
+    {
         let serialized: Vec<u8> =
-            serde_json::to_vec(&(0u8, public_key, created_at, kind, tags, content))
+            serde_json::to_vec(&(0u8, public_key, created_at, kind, tags, content.as_ref()))
                 .expect("serializing valid Nostr event fields must not fail");
         Self(Sha256Hash::hash(&serialized))
     }
