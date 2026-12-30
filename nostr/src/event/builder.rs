@@ -202,7 +202,7 @@ where
     }
 }
 
-#[cfg(all(test, feature = "std", feature = "os-rng"))]
+#[cfg(all(test, feature = "os-rng"))]
 mod tests {
     use core::str::FromStr;
 
@@ -221,6 +221,8 @@ mod tests {
             .finalize(&keys)
             .unwrap();
 
+        event.verify().expect("valid event");
+
         let serialized = event.as_json();
         let deserialized = Event::from_json(serialized).unwrap();
 
@@ -229,7 +231,7 @@ mod tests {
 }
 
 #[cfg(bench)]
-#[cfg(all(feature = "std", feature = "os-rng"))]
+#[cfg(feature = "os-rng")]
 mod benches {
     use test::{Bencher, black_box};
 

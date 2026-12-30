@@ -73,6 +73,7 @@
 ### Performance
 
 - Reduce tags allocations
+- Speedup ~2x event signing with keys
 
 ### Security
 
