@@ -37,6 +37,7 @@
 - Remove `RelayStatus::Pending` and rename `RelayStatus::Terminated` to `RelayStatus::Idle` (https://github.com/nostrdevkit/nostr/pull/1491).
 - Return `SubscriptionData` from `Relay::subscriptions`, `Relay::subscription`, `Client::subscriptions` and `Client::subscription` (one per relay) instead of the filters. It also tells whether the current `REQ` was answered with `EOSE` and whether the relay closed the subscription.
 - Change `QueryPolicy::admit_query` and `WritePolicy::admit_event` signatures
+- Remove `max_size` and `max_size_per_kind` from `RelayEventLimits`
 
 ### Changed
 

@@ -1569,15 +1569,6 @@ impl InnerRelay {
         subscription_id: SubscriptionId,
         event: Event,
     ) -> Result<Option<RelayMessage<'static>>, Error> {
-        // Check event size
-        if let Some(max_size) = self.opts.limits.events.get_max_size(&event.kind) {
-            let size: usize = event.as_json().len();
-            let max_size: usize = max_size as usize;
-            if size > max_size {
-                return Err(Error::limit_exceeded("event is too large"));
-            }
-        }
-
         // Check tags limit
         if let Some(max_num_tags) = self.opts.limits.events.get_max_num_tags(&event.kind) {
             let size: usize = event.tags.len();
