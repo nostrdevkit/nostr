@@ -239,14 +239,16 @@ pub enum LocalRelayBuilderNip42Mode {
 impl LocalRelayBuilderNip42Mode {
     /// Check if is [`LocalRelayBuilderNip42Mode::Read`] or [`LocalRelayBuilderNip42Mode::ReadAndWrite`]
     #[inline]
+    #[allow(deprecated)]
     pub fn is_read(&self) -> bool {
-        matches!(self, Self::Read | Self::ReadAndWrite)
+        matches!(self, Self::Read | Self::ReadAndWrite | Self::Both)
     }
 
     /// Check if is [`LocalRelayBuilderNip42Mode::Write`] or [`LocalRelayBuilderNip42Mode::ReadAndWrite`]
     #[inline]
+    #[allow(deprecated)]
     pub fn is_write(&self) -> bool {
-        matches!(self, Self::Write | Self::ReadAndWrite)
+        matches!(self, Self::Write | Self::ReadAndWrite | Self::Both)
     }
 }
 
