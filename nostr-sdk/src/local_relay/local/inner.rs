@@ -460,7 +460,7 @@ impl InnerLocalRelay {
                         for filter in subscription.filters.iter() {
                             // Check if event matches filter
                             if filter.match_event(&event, MatchEventOptions::new()) {
-                                send_msg(&mut tx, RelayMessage::Event{
+                                feed_msg(&mut tx, RelayMessage::Event {
                                     subscription_id: Cow::Borrowed(subscription_id),
                                     event: Cow::Borrowed(&event)
                                 }).await?;
@@ -469,8 +469,9 @@ impl InnerLocalRelay {
                                 continue 'sub_iter;
                             }
                         }
-
                     }
+
+                    flush(&mut tx).await?;
                 }
                 _ = self.shutdown.notified() => break,
             }
@@ -1424,7 +1425,8 @@ impl InnerLocalRelay {
             if event.is_expired_at(now) {
                 continue;
             }
-            send_msg(
+
+            feed_msg(
                 ws_tx,
                 RelayMessage::Event {
                     subscription_id: Cow::Borrowed(subscription_id.as_ref()),
@@ -1434,7 +1436,7 @@ impl InnerLocalRelay {
             .await?;
         }
 
-        send_msg(
+        feed_msg(
             ws_tx,
             RelayMessage::EndOfStoredEvents {
                 subscription_id: Cow::Borrowed(subscription_id.as_ref()),
@@ -1446,7 +1448,7 @@ impl InnerLocalRelay {
         match ids_len {
             // Requested IDs len is the same as the query output, close the subscription.
             Some(ids_len) if ids_len == events_len => {
-                send_msg(
+                feed_msg(
                     ws_tx,
                     RelayMessage::Closed {
                         subscription_id,
@@ -1465,6 +1467,8 @@ impl InnerLocalRelay {
                 );
             }
         }
+
+        flush(ws_tx).await?;
 
         Ok(())
     }
@@ -1527,14 +1531,49 @@ impl InnerLocalRelay {
 }
 
 #[inline]
+async fn feed_raw_msg<S>(tx: &mut WsTx<S>, msg: Message) -> Result<(), Error>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    tx.feed(msg)
+        .await
+        .map_err(|e| Error::new(ErrorKind::Other, e))
+}
+
+#[inline]
+async fn feed_msg<S>(tx: &mut WsTx<S>, msg: RelayMessage<'_>) -> Result<(), Error>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    feed_raw_msg(tx, Message::Text(msg.as_json().into())).await
+}
+
+#[inline]
+async fn flush<S>(tx: &mut WsTx<S>) -> Result<(), Error>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    tx.flush()
+        .await
+        .map_err(|e| Error::new(ErrorKind::Other, e))
+}
+
+#[inline]
+async fn send_raw_msg<S>(tx: &mut WsTx<S>, msg: Message) -> Result<(), Error>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    tx.send(msg)
+        .await
+        .map_err(|e| Error::new(ErrorKind::Other, e))
+}
+
+#[inline]
 async fn send_msg<S>(tx: &mut WsTx<S>, msg: RelayMessage<'_>) -> Result<(), Error>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    tx.send(Message::Text(msg.as_json().into()))
-        .await
-        .map_err(|e| Error::new(ErrorKind::Other, e))?;
-    Ok(())
+    send_raw_msg(tx, Message::Text(msg.as_json().into())).await
 }
 
 async fn send_query_rate_limit_error<S>(
