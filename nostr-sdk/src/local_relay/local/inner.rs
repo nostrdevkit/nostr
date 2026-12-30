@@ -790,7 +790,8 @@ impl InnerLocalRelay {
                         )
                         .await;
                     }
-                    DatabaseEventStatus::NotExistent => {}
+                    // Expired is already handled
+                    DatabaseEventStatus::NotExistent | DatabaseEventStatus::Expired => {}
                 }
 
                 if event.kind.is_ephemeral() {

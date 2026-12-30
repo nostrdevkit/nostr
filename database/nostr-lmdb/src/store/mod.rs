@@ -90,7 +90,9 @@ impl Store {
         self.interact(move |db| {
             let txn = db.read_txn()?;
 
-            let status: DatabaseEventStatus = if db.is_deleted(&txn, &id)? {
+            let status: DatabaseEventStatus = if db.is_expired(&txn, &id)? {
+                DatabaseEventStatus::Expired
+            } else if db.is_deleted(&txn, &id)? {
                 DatabaseEventStatus::Deleted
             } else if db.has_event(&txn, &id)? {
                 DatabaseEventStatus::Saved
@@ -121,8 +123,15 @@ impl Store {
             let mut events: BTreeSet<Event> = BTreeSet::new();
 
             let txn: RoTxn = db.read_txn()?;
-            let output = db.query(&txn, filter)?;
-            events.extend(output.into_iter().map(|e| e.into_owned()));
+            let output = db.query(&txn, filter, true)?;
+            let now = Timestamp::now();
+
+            events.extend(
+                output
+                    .into_iter()
+                    .filter(|e| !e.is_expired_at(now))
+                    .map(|e| e.into_owned()),
+            );
             txn.commit()?;
 
             Ok(events)
@@ -136,7 +145,7 @@ impl Store {
     ) -> Result<Vec<(EventId, Timestamp)>, StoreError> {
         self.interact(move |db| {
             let txn = db.read_txn()?;
-            let events = db.query(&txn, filter)?;
+            let events = db.query(&txn, filter, true)?;
             let now = Timestamp::now();
             let items = events
                 .into_iter()
@@ -151,6 +160,14 @@ impl Store {
 
     pub(super) async fn delete(&self, filter: Filter) -> Result<(), StoreError> {
         let (item, rx) = IngesterItem::delete_with_feedback(filter);
+        self.ingester
+            .send(item)
+            .map_err(|_| StoreError::FlumeSend)?;
+        rx.await?
+    }
+
+    pub(super) async fn delete_expired(&self) -> Result<(), StoreError> {
+        let (item, rx) = IngesterItem::delete_expired_with_feedback();
         self.ingester
             .send(item)
             .map_err(|_| StoreError::FlumeSend)?;

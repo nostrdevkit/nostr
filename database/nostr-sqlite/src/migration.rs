@@ -4,7 +4,7 @@ use rusqlite::Transaction;
 
 use crate::error::{MigrationError, StoreError};
 
-const DB_VERSION: i64 = 2;
+const DB_VERSION: i64 = 3;
 
 pub(super) fn run(tx: &Transaction<'_>) -> Result<(), StoreError> {
     // Get the current version
@@ -18,6 +18,10 @@ pub(super) fn run(tx: &Transaction<'_>) -> Result<(), StoreError> {
 
             if curr_version == 1 {
                 curr_version = mig_1_to_2(tx)?;
+            }
+
+            if curr_version == 2 {
+                curr_version = mig_2_to_3(tx)?;
             }
 
             let _ = curr_version;
@@ -55,4 +59,10 @@ fn mig_1_to_2(tx: &Transaction<'_>) -> Result<i64, StoreError> {
     tx.execute_batch(include_str!("../migrations/002_vanished_public_keys.sql"))?;
     set_db_version(tx, 2)?;
     Ok(2)
+}
+
+fn mig_2_to_3(tx: &Transaction<'_>) -> Result<i64, StoreError> {
+    tx.execute_batch(include_str!("../migrations/003_event_expiration.sql"))?;
+    set_db_version(tx, 3)?;
+    Ok(3)
 }

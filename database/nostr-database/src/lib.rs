@@ -58,6 +58,8 @@ pub enum DatabaseEventStatus {
     Saved,
     /// The event is marked as deleted
     Deleted,
+    /// The event is expired
+    Expired,
     /// The event doesn't exist
     NotExistent,
 }
@@ -198,4 +200,9 @@ pub trait NostrDatabase: Any + Debug + Send + Sync {
 
     /// Wipe all data
     fn wipe(&self) -> Pin<Box<dyn Future<Output = Result<(), Error>> + Send + '_>>;
+
+    /// Cleans up expired events and other unused resources.
+    fn collect_garbage(&self) -> Pin<Box<dyn Future<Output = Result<(), Error>> + Send + '_>> {
+        Box::pin(async { Ok(()) })
+    }
 }
