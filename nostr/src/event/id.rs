@@ -272,4 +272,26 @@ mod benches {
             black_box(EventId::from_hex(ID)).unwrap();
         });
     }
+
+    #[bench]
+    pub fn compute_event_id(bh: &mut Bencher) {
+        let public_key = PublicKey::from_byte_array([0; 32]);
+        let created_at = Timestamp::now();
+        let kind = Kind::TextNote;
+        let tags = Tags::parse([[
+            "e",
+            "2be17aa3031bdcb006f0fce80c146dea9c1c0268b0af2398bb673365c6444d45",
+        ]])
+        .unwrap();
+        let content = "test";
+        bh.iter(|| {
+            black_box(EventId::compute(
+                &public_key,
+                &created_at,
+                &kind,
+                &tags,
+                content,
+            ));
+        });
+    }
 }
