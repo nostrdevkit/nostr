@@ -35,6 +35,7 @@ pub use self::signature::*;
 pub use self::tags::*;
 pub use self::unsigned::*;
 use crate::error::{Error, ErrorKind};
+use crate::filter::{MatchableEvent, SingleLetterTag};
 use crate::key::PublicKey;
 use crate::nips::nip01::{Coordinate, Metadata};
 use crate::nips::nip19::{Nip19Event, ToBech32};
@@ -333,6 +334,41 @@ impl<'de> Deserialize<'de> for Event {
             content: inter.content.into_owned(),
             sig: inter.sig,
         })
+    }
+}
+
+impl MatchableEvent for Event {
+    fn id(&self) -> &[u8; 32] {
+        self.id.as_bytes()
+    }
+
+    fn author(&self) -> &[u8; 32] {
+        self.pubkey.as_bytes()
+    }
+
+    fn kind(&self) -> u16 {
+        self.kind.as_u16()
+    }
+
+    fn created_at(&self) -> u64 {
+        self.created_at.as_secs()
+    }
+
+    fn content(&self) -> &[u8] {
+        self.content.as_bytes()
+    }
+
+    fn empty_tags(&self) -> bool {
+        self.tags.is_empty()
+    }
+
+    fn tags_iter(&self) -> impl Iterator<Item = (SingleLetterTag, &str)> {
+        self.tags
+            .iter()
+            .filter_map(|t| match (t.single_letter_tag(), t.content()) {
+                (Some(l), Some(c)) => Some((l, c)),
+                _ => None,
+            })
     }
 }
 

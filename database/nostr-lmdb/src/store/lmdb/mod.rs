@@ -665,6 +665,10 @@ impl Lmdb {
         let since = filter.since.unwrap_or_else(Timestamp::min);
         let until = filter.until.unwrap_or_else(Timestamp::max);
 
+        // Compile the filter
+        let compiled: CompiledFilter = filter.compile(MatchEventOptions::new());
+
+        // Convert into database filter
         let filter: DatabaseFilter = filter.into();
 
         // Identify pattern
@@ -674,30 +678,56 @@ impl Lmdb {
 
         // Query by pattern
         match pattern {
-            QueryFilterPattern::Ids => self.query_by_ids(txn, filter, limit, &mut output)?,
-            QueryFilterPattern::AuthorsAndKinds => {
-                self.query_by_authors_and_kinds(txn, filter, since, until, limit, &mut output)?
+            QueryFilterPattern::Ids => {
+                self.query_by_ids(txn, filter, compiled, limit, &mut output)?
             }
-            QueryFilterPattern::AuthorsAndTags => {
-                self.query_by_authors_and_tags(txn, filter, since, until, limit, &mut output)?
-            }
-            QueryFilterPattern::AuthorKindsAndTags => {
-                self.query_by_authors_kinds_and_tags(txn, filter, since, until, limit, &mut output)?
-            }
-            QueryFilterPattern::KindsAndTags => {
-                self.query_by_kinds_and_tags(txn, filter, since, until, limit, &mut output)?
-            }
+            QueryFilterPattern::AuthorsAndKinds => self.query_by_authors_and_kinds(
+                txn,
+                filter,
+                compiled,
+                since,
+                until,
+                limit,
+                &mut output,
+            )?,
+            QueryFilterPattern::AuthorsAndTags => self.query_by_authors_and_tags(
+                txn,
+                filter,
+                compiled,
+                since,
+                until,
+                limit,
+                &mut output,
+            )?,
+            QueryFilterPattern::AuthorKindsAndTags => self.query_by_authors_kinds_and_tags(
+                txn,
+                filter,
+                compiled,
+                since,
+                until,
+                limit,
+                &mut output,
+            )?,
+            QueryFilterPattern::KindsAndTags => self.query_by_kinds_and_tags(
+                txn,
+                filter,
+                compiled,
+                since,
+                until,
+                limit,
+                &mut output,
+            )?,
             QueryFilterPattern::Tags => {
-                self.query_by_tags(txn, filter, since, until, limit, &mut output)?
+                self.query_by_tags(txn, filter, compiled, since, until, limit, &mut output)?
             }
             QueryFilterPattern::Authors => {
-                self.query_by_authors(txn, filter, since, until, limit, &mut output)?
+                self.query_by_authors(txn, filter, compiled, since, until, limit, &mut output)?
             }
             QueryFilterPattern::Kinds => {
-                self.query_by_kinds(txn, filter, since, until, limit, &mut output)?
+                self.query_by_kinds(txn, filter, compiled, since, until, limit, &mut output)?
             }
             QueryFilterPattern::Scraping => {
-                return self.query_by_scraping(txn, filter, since, until, limit);
+                return self.query_by_scraping(txn, compiled, since, until, limit);
             }
         }
 
@@ -712,6 +742,7 @@ impl Lmdb {
         &self,
         txn: &'a RoTxn,
         filter: DatabaseFilter,
+        compiled: CompiledFilter,
         limit: Option<usize>,
         output: &mut BTreeSet<DatabaseEvent<'a>>,
     ) -> Result<(), StoreError> {
@@ -726,7 +757,7 @@ impl Lmdb {
             }
 
             if let Some(event) = self.get_event_by_id(txn, id)? {
-                if filter.match_event(&event) {
+                if compiled.matches(&event) {
                     output.insert(event);
                 }
             }
@@ -739,6 +770,7 @@ impl Lmdb {
         &self,
         txn: &'a RoTxn,
         filter: DatabaseFilter,
+        compiled: CompiledFilter,
         since: Timestamp,
         until: Timestamp,
         limit: Option<usize>,
@@ -769,7 +801,7 @@ impl Lmdb {
                     }
 
                     // check against the rest of the filter
-                    if filter.match_event(&event) {
+                    if compiled.matches(&event) {
                         let created_at = event.created_at;
 
                         // Accept the event
@@ -807,6 +839,7 @@ impl Lmdb {
         &self,
         txn: &'a RoTxn,
         filter: DatabaseFilter,
+        compiled: CompiledFilter,
         since: Timestamp,
         until: Timestamp,
         limit: Option<usize>,
@@ -825,7 +858,9 @@ impl Lmdb {
                             let (_k, v) = res.ok()?;
                             Some(v)
                         });
-                    self.iterate_filter_until_limit(txn, &filter, iter, &mut since, limit, output)?;
+                    self.iterate_filter_until_limit(
+                        txn, &compiled, iter, &mut since, limit, output,
+                    )?;
                 }
             }
         }
@@ -837,6 +872,7 @@ impl Lmdb {
         &self,
         txn: &'a RoTxn,
         filter: DatabaseFilter,
+        compiled: CompiledFilter,
         since: Timestamp,
         until: Timestamp,
         limit: Option<usize>,
@@ -877,7 +913,7 @@ impl Lmdb {
                         let iter = atc_set.intersection(&akc_set).copied();
 
                         self.iterate_filter_until_limit(
-                            txn, &filter, iter, &mut since, limit, output,
+                            txn, &compiled, iter, &mut since, limit, output,
                         )?;
                     }
                 }
@@ -891,6 +927,7 @@ impl Lmdb {
         &self,
         txn: &'a RoTxn,
         filter: DatabaseFilter,
+        compiled: CompiledFilter,
         since: Timestamp,
         until: Timestamp,
         limit: Option<usize>,
@@ -909,7 +946,9 @@ impl Lmdb {
                             let (_k, v) = res.ok()?;
                             Some(v)
                         });
-                    self.iterate_filter_until_limit(txn, &filter, iter, &mut since, limit, output)?;
+                    self.iterate_filter_until_limit(
+                        txn, &compiled, iter, &mut since, limit, output,
+                    )?;
                 }
             }
         }
@@ -921,6 +960,7 @@ impl Lmdb {
         &self,
         txn: &'a RoTxn,
         filter: DatabaseFilter,
+        compiled: CompiledFilter,
         since: Timestamp,
         until: Timestamp,
         limit: Option<usize>,
@@ -938,7 +978,7 @@ impl Lmdb {
                         let (_k, v) = res.ok()?;
                         Some(v)
                     });
-                self.iterate_filter_until_limit(txn, &filter, iter, &mut since, limit, output)?;
+                self.iterate_filter_until_limit(txn, &compiled, iter, &mut since, limit, output)?;
             }
         }
 
@@ -949,6 +989,7 @@ impl Lmdb {
         &self,
         txn: &'a RoTxn,
         filter: DatabaseFilter,
+        compiled: CompiledFilter,
         since: Timestamp,
         until: Timestamp,
         limit: Option<usize>,
@@ -963,7 +1004,7 @@ impl Lmdb {
                 let (_k, v) = res.ok()?;
                 Some(v)
             });
-            self.iterate_filter_until_limit(txn, &filter, iter, &mut since, limit, output)?;
+            self.iterate_filter_until_limit(txn, &compiled, iter, &mut since, limit, output)?;
         }
 
         Ok(())
@@ -973,6 +1014,7 @@ impl Lmdb {
         &self,
         txn: &'a RoTxn,
         filter: DatabaseFilter,
+        compiled: CompiledFilter,
         since: Timestamp,
         until: Timestamp,
         limit: Option<usize>,
@@ -987,7 +1029,7 @@ impl Lmdb {
                 let (_k, v) = res.ok()?;
                 Some(v)
             });
-            self.iterate_filter_until_limit(txn, &filter, iter, &mut since, limit, output)?;
+            self.iterate_filter_until_limit(txn, &compiled, iter, &mut since, limit, output)?;
         }
 
         Ok(())
@@ -999,7 +1041,7 @@ impl Lmdb {
     fn query_by_scraping<'a>(
         &'a self,
         txn: &'a RoTxn,
-        filter: DatabaseFilter,
+        compiled: CompiledFilter,
         since: Timestamp,
         until: Timestamp,
         limit: Option<usize>,
@@ -1011,7 +1053,7 @@ impl Lmdb {
                     let (_key, value) = res.ok()?;
                     let event: DatabaseEvent = self.get_event_by_id(txn, value).ok()??;
 
-                    if filter.match_event(&event) {
+                    if compiled.matches(&event) {
                         Some(event)
                     } else {
                         None
@@ -1024,7 +1066,7 @@ impl Lmdb {
     fn iterate_filter_until_limit<'a, 'i, I>(
         &self,
         txn: &'a RoTxn,
-        filter: &DatabaseFilter,
+        compiled: &CompiledFilter,
         iter: I,
         since: &mut Timestamp,
         limit: Option<usize>,
@@ -1044,7 +1086,7 @@ impl Lmdb {
             }
 
             // check against the rest of the filter
-            if filter.match_event(&event) {
+            if compiled.matches(&event) {
                 let created_at = event.created_at;
 
                 // Accept the event

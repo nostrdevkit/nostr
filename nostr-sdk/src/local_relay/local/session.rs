@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use negentropy::{Negentropy, NegentropyStorageVector};
 use nostr::event::{Event, Kind};
-use nostr::filter::Filter;
+use nostr::filter::CompiledFilter;
 use nostr::key::PublicKey;
 use nostr::message::SubscriptionId;
 use nostr::nips::nip42;
@@ -105,7 +105,7 @@ pub(super) struct NegentropySubscription<'a> {
 }
 
 pub(super) struct Subscription {
-    pub filters: Vec<Filter>,
+    pub filters: Vec<CompiledFilter>,
     size: usize,
 }
 
@@ -168,7 +168,12 @@ impl Session<'_> {
             .is_some_and(|total| total <= max_size)
     }
 
-    pub fn insert_subscription(&mut self, id: SubscriptionId, filters: Vec<Filter>, size: usize) {
+    pub fn insert_subscription(
+        &mut self,
+        id: SubscriptionId,
+        filters: Vec<CompiledFilter>,
+        size: usize,
+    ) {
         if let Some(previous) = self
             .subscriptions
             .insert(id, Subscription { filters, size })

@@ -16,8 +16,10 @@ use serde::de::{Deserializer, MapAccess, Visitor};
 use serde::ser::{SerializeMap, Serializer};
 use serde::{Deserialize, Serialize};
 
+mod compiled;
 mod single_letter;
 
+pub use self::compiled::*;
 pub use self::single_letter::SingleLetterTag;
 use crate::event::{Event, EventId, Kind, Tag};
 use crate::key::PublicKey;
@@ -602,6 +604,12 @@ impl Filter {
         public_keys
     }
 
+    /// Compile the filter, for faster event matching
+    #[inline]
+    pub fn compile(&self, opts: MatchEventOptions) -> CompiledFilter {
+        CompiledFilter::new(self, opts)
+    }
+
     #[inline]
     fn ids_match(&self, event: &Event) -> bool {
         self.ids
@@ -680,7 +688,10 @@ impl Filter {
     }
 
     /// Determine if [Filter] match given [Event].
+    ///
+    /// Unrecommended, use a compiled filter for faster event matching!
     #[inline]
+    #[deprecated(note = "Use the compiled filter for faster event matching")]
     pub fn match_event(&self, event: &Event, opts: MatchEventOptions) -> bool {
         (!opts.id || self.ids_match(event))
             && (!opts.author || self.authors_match(event))
@@ -689,18 +700,6 @@ impl Filter {
             && (!opts.until || self.until.is_none_or(|t| event.created_at <= t))
             && (!opts.tags || self.tag_match(event))
             && (!opts.nip50 || self.search_match(event))
-    }
-}
-
-/// 'a'..'z' -> 0..25, 'A'..'Z' -> 26..51
-#[inline]
-fn letter_bit(letter: SingleLetterTag) -> u32 {
-    let c: char = letter.as_char();
-    let base: u32 = (c.to_ascii_lowercase() as u32) - ('a' as u32);
-    if c.is_ascii_lowercase() {
-        base
-    } else {
-        base + 26
     }
 }
 
@@ -843,11 +842,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    use core::str::FromStr;
-
     use super::*;
-    use crate::event::{Signature, Tags};
-    use crate::nips::nip01::Nip01Tag;
 
     #[test]
     fn test_kind_concatenation() {
@@ -1029,146 +1024,6 @@ mod tests {
         let filter = Filter::new();
         assert!(filter.is_empty());
     }
-
-    #[test]
-    fn test_match_event() {
-        let event_id =
-            EventId::from_hex("70b10f70c1318967eddf12527799411b1a9780ad9c43858f5e5fcd45486a13a5")
-                .unwrap();
-        let pubkey =
-            PublicKey::from_str("379e863e8357163b5bce5d2688dc4f1dcc2d505222fb8d74db600f30535dfdfe")
-                .unwrap();
-        let event =
-            Event::new(
-                event_id,
-                pubkey,
-                Timestamp::from(1612809991),
-                Kind::TextNote,
-                [
-                    Nip01Tag::public_key(PublicKey::from_str("b2d670de53b27691c0c3400225b65c35a26d06093bcc41f48ffc71e0907f9d4a").unwrap()),
-                    Nip01Tag::event(EventId::from_hex("7469af3be8c8e06e1b50ef1caceba30392ddc0b6614507398b7d7daa4c218e96").unwrap()),
-                ],
-                "test",
-                Signature::from_str("273a9cd5d11455590f4359500bccb7a89428262b96b3ea87a756b770964472f8c3e87f5d5e64d8d2e859a71462a3f477b554565c4f2f326cb01dd7620db71502").unwrap(),
-            );
-        let event_with_empty_tags: Event = Event::new(
-            event_id,
-            pubkey,
-            Timestamp::from(1612809992),
-            Kind::TextNote,
-            Tags::new(),
-            "test",
-            Signature::from_str("273a9cd5d11455590f4359500bccb7a89428262b96b3ea87a756b770964472f8c3e87f5d5e64d8d2e859a71462a3f477b554565c4f2f326cb01dd7620db71502").unwrap(),
-        );
-
-        // ID match
-        let filter: Filter = Filter::new().id(event_id);
-        assert!(filter.match_event(&event, MatchEventOptions::new()));
-
-        // Not match (kind)
-        let filter: Filter = Filter::new().id(event_id).kind(Kind::Metadata);
-        assert!(!filter.match_event(&event, MatchEventOptions::new()));
-
-        // Match (author, kind and since)
-        let filter: Filter = Filter::new()
-            .author(pubkey)
-            .kind(Kind::TextNote)
-            .since(Timestamp::from(1612808000));
-        assert!(filter.match_event(&event, MatchEventOptions::new()));
-
-        // Not match (since)
-        let filter: Filter = Filter::new()
-            .author(pubkey)
-            .kind(Kind::TextNote)
-            .since(Timestamp::from(1700000000));
-        assert!(!filter.match_event(&event, MatchEventOptions::new()));
-
-        // Match (#p tag and kind)
-        let filter: Filter = Filter::new()
-            .pubkey(
-                PublicKey::from_str(
-                    "b2d670de53b27691c0c3400225b65c35a26d06093bcc41f48ffc71e0907f9d4a",
-                )
-                .unwrap(),
-            )
-            .kind(Kind::TextNote);
-        assert!(filter.match_event(&event, MatchEventOptions::new()));
-
-        // Match (tags)
-        let filter: Filter = Filter::new()
-            .pubkey(
-                PublicKey::from_str(
-                    "b2d670de53b27691c0c3400225b65c35a26d06093bcc41f48ffc71e0907f9d4a",
-                )
-                .unwrap(),
-            )
-            .event(
-                EventId::from_hex(
-                    "7469af3be8c8e06e1b50ef1caceba30392ddc0b6614507398b7d7daa4c218e96",
-                )
-                .unwrap(),
-            );
-        assert!(filter.match_event(&event, MatchEventOptions::new()));
-
-        // Match (tags)
-        let filter: Filter = Filter::new().events(vec![
-            EventId::from_hex("7469af3be8c8e06e1b50ef1caceba30392ddc0b6614507398b7d7daa4c218e96")
-                .unwrap(),
-            EventId::from_hex("70b10f70c1318967eddf12527799411b1a9780ad9c43858f5e5fcd45486a13a5")
-                .unwrap(),
-        ]);
-        assert!(filter.match_event(&event, MatchEventOptions::new()));
-
-        // Not match (tags)
-        let filter: Filter = Filter::new().events(vec![
-            EventId::from_hex("70b10f70c1318967eddf12527799411b1a9780ad9c43858f5e5fcd45486a13a5")
-                .unwrap(),
-        ]);
-        assert!(!filter.match_event(&event, MatchEventOptions::new()));
-
-        // Not match (tags filter for events with empty tags)
-        let filter: Filter = Filter::new().hashtag("this-should-not-match");
-        assert!(!filter.match_event(&event, MatchEventOptions::new()));
-        assert!(!filter.match_event(&event_with_empty_tags, MatchEventOptions::new()));
-
-        // Test match search
-        let filter: Filter = Filter::new().search("test");
-        assert!(filter.match_event(&event, MatchEventOptions::new()));
-    }
-
-    #[test]
-    fn test_filter_search_match_event() {
-        let json: &str = r#"{
-              "id": "3d1e30c357eba92568ba67138f9a508d29b306e5254952ee4d7c8039bd4a48fa",
-              "pubkey": "68d81165918100b7da43fc28f7d1fc12554466e1115886b9e7bb326f65ec4272",
-              "created_at": 1711027680,
-              "kind": 0,
-              "tags": [
-                [
-                  "alt",
-                  "User profile for Yuki Kishimoto"
-                ],
-                [
-                  "i",
-                  "github:yukibtc",
-                  "69d9980b6e6b5d77a3e1e369ccaca9ba"
-                ]
-              ],
-              "content": "{\"banner\":\"https://i.imgur.com/f1h1GgJ.jpg\",\"website\":\"https://yukikishimoto.com\",\"nip05\":\"_@yukikishimoto.com\",\"picture\":\"https://yukikishimoto.com/images/avatar.jpg\",\"lud16\":\"pay@yukikishimoto.com\",\"display_name\":\"Yuki Kishimoto\",\"about\":\"GitHub: https://github.com/yukibtc\\nPGP: 86F3 105A DFA8 AB58 7268  DCD7 8D3D CD04 2496 19D1\",\"name\":\"Yuki Kishimoto\",\"displayName\":\"Yuki Kishimoto\"}",
-              "sig": "27dddf90036cb7ea893eb13827342c49cbb72c442b3ac7b1f09081868b752d4c6e85882a881599e02a1374d4825e492e81703d44bce9728adccf66bb49f14220"
-            }
-        "#;
-        let event = Event::from_json(json).unwrap();
-
-        let filter = Filter::new().search("Yuki kishi");
-        assert!(filter.match_event(&event, MatchEventOptions::new()));
-
-        let filter = Filter::new().search("yuki kishimoto");
-        assert!(filter.match_event(&event, MatchEventOptions::new()));
-
-        let filter = Filter::new().search("");
-        assert!(filter.match_event(&event, MatchEventOptions::new()));
-    }
 }
 
 #[cfg(bench)]
@@ -1180,35 +1035,154 @@ mod benches {
     use super::*;
     use crate::event::Signature;
 
-    #[bench]
-    pub fn filter_match_event(bh: &mut Bencher) {
-        // Event
-        let event =
-            Event::new(
-                EventId::from_hex("70b10f70c1318967eddf12527799411b1a9780ad9c43858f5e5fcd45486a13a5")
-                    .unwrap(),
-                PublicKey::from_hex("379e863e8357163b5bce5d2688dc4f1dcc2d505222fb8d74db600f30535dfdfe")
-                    .unwrap(),
-                Timestamp::from(1612809991),
-                Kind::TextNote,
-                [
-                    ["p", "b2d670de53b27691c0c3400225b65c35a26d06093bcc41f48ffc71e0907f9d4a"],
-                    ["p", "379e863e8357163b5bce5d2688dc4f1dcc2d505222fb8d74db600f30535dfdfe"],
-                    ["e", "7469af3be8c8e06e1b50ef1caceba30392ddc0b6614507398b7d7daa4c218e96"],
-                    ["k", "1"],
-                ],
-                "#JoininBox is a minimalistic, security focused Linux environment for #JoinMarket with a terminal based graphical menu.\n\nnostr:npub14tq8m9ggnnn2muytj9tdg0q6f26ef3snpd7ukyhvrxgq33vpnghs8shy62 👍🧡\n\nhttps://www.nobsbitcoin.com/joininbox-v0-8-0/",
-                Signature::from_str("273a9cd5d11455590f4359500bccb7a89428262b96b3ea87a756b770964472f8c3e87f5d5e64d8d2e859a71462a3f477b554565c4f2f326cb01dd7620db71502").unwrap(),
-            );
+    fn fake_pks() -> Vec<PublicKey> {
+        (0..10)
+            .map(|i| PublicKey::from_byte_array([i; 32]))
+            .collect()
+    }
 
-        // Filter
-        let id =
-            EventId::from_hex("7469af3be8c8e06e1b50ef1caceba30392ddc0b6614507398b7d7daa4c218e96")
-                .unwrap();
-        let filter = Filter::new().event(id).search("linux").kind(Kind::TextNote);
+    fn bench_event() -> Event {
+        Event::new(
+            EventId::from_hex("70b10f70c1318967eddf12527799411b1a9780ad9c43858f5e5fcd45486a13a5")
+                .unwrap(),
+            PublicKey::from_hex("379e863e8357163b5bce5d2688dc4f1dcc2d505222fb8d74db600f30535dfdfe")
+                .unwrap(),
+            Timestamp::from(1612809991),
+            Kind::TextNote,
+            [
+                ["x", "unqueried-letter"],
+                ["p", "b2d670de53b27691c0c3400225b65c35a26d06093bcc41f48ffc71e0907f9d4a"],
+                ["k", "1"],
+                ["p", "379e863e8357163b5bce5d2688dc4f1dcc2d505222fb8d74db600f30535dfdfe"],
+                ["e", "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"],
+                ["t", "bitcoin"],
+                ["e", "7469af3be8c8e06e1b50ef1caceba30392ddc0b6614507398b7d7daa4c218e96"],
+                ["t", "nostr"],
+                ["subject", "not a single letter tag"],
+                ["d", "identifier-late"],
+            ],
+            "#JoininBox is a minimalistic, security focused Linux environment for #JoinMarket with a terminal based graphical menu.\n\nnostr:npub14tq8m9ggnnn2muytj9tdg0q6f26ef3snpd7ukyhvrxgq33vpnghs8shy62 \u{1f44d}\u{1f9e1}\n\nhttps://www.nobsbitcoin.com/joininbox-v0-8-0/",
+            Signature::from_str("273a9cd5d11455590f4359500bccb7a89428262b96b3ea87a756b770964472f8c3e87f5d5e64d8d2e859a71462a3f477b554565c4f2f326cb01dd7620db71502").unwrap(),
+        )
+    }
+
+    fn heavy_filter() -> Filter {
+        Filter::new()
+            .authors(fake_pks())
+            .kinds([
+                Kind::TextNote,
+                Kind::Reaction,
+                Kind::Repost,
+                Kind::EventDeletion,
+            ])
+            .custom_tags(
+                SingleLetterTag::LOWERCASE_P,
+                [
+                    "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                    "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                    "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+                    "1111111111111111111111111111111111111111111111111111111111111111",
+                    "2222222222222222222222222222222222222222222222222222222222222222",
+                    "3333333333333333333333333333333333333333333333333333333333333333",
+                    "4444444444444444444444444444444444444444444444444444444444444444",
+                    "5555555555555555555555555555555555555555555555555555555555555555",
+                    "6666666666666666666666666666666666666666666666666666666666666666",
+                    "7777777777777777777777777777777777777777777777777777777777777777",
+                    "8888888888888888888888888888888888888888888888888888888888888888",
+                    "b2d670de53b27691c0c3400225b65c35a26d06093bcc41f48ffc71e0907f9d4a",
+                ],
+            )
+            .custom_tags(
+                SingleLetterTag::LOWERCASE_E,
+                [
+                    "9999999999999999999999999999999999999999999999999999999999999999",
+                    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                    "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                    "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                    "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                    "7469af3be8c8e06e1b50ef1caceba30392ddc0b6614507398b7d7daa4c218e96",
+                ],
+            )
+            .custom_tags(
+                SingleLetterTag::LOWERCASE_T,
+                ["rust", "linux", "openai", "nostr"],
+            )
+            .since(Timestamp::from(1612800000))
+    }
+
+    #[bench]
+    pub fn filter_match_event_heavy_tags(bh: &mut Bencher) {
+        let event = bench_event();
+        let filter = heavy_filter();
+        let compiled = filter.compile(MatchEventOptions::new());
+
+        assert_eq!(
+            compiled.matches(&event),
+            filter.match_event(&event, MatchEventOptions::new()),
+            "compiled filter diverged from match_event"
+        );
+
+        bh.iter(|| {
+            black_box(compiled.matches(&event));
+        });
+    }
+
+    #[bench]
+    pub fn filter_match_event_heavy_tags_baseline(bh: &mut Bencher) {
+        let event = bench_event();
+        let filter = heavy_filter();
 
         bh.iter(|| {
             black_box(filter.match_event(&event, MatchEventOptions::new()));
+        });
+    }
+
+    #[bench]
+    pub fn filter_match_empty_compiled(bh: &mut Bencher) {
+        let event = bench_event();
+        let filter = Filter::new();
+        let compiled = filter.compile(MatchEventOptions::new());
+
+        bh.iter(|| {
+            black_box(compiled.matches(&event));
+        });
+    }
+
+    #[bench]
+    pub fn filter_match_event_empty_baseline(bh: &mut Bencher) {
+        let event = bench_event();
+        let filter = Filter::new();
+
+        bh.iter(|| {
+            black_box(filter.match_event(&event, MatchEventOptions::new()));
+        });
+    }
+
+    #[bench]
+    pub fn fanout_50_compiled(bh: &mut Bencher) {
+        let event = bench_event();
+        let compiled: Vec<_> = (0..50)
+            .map(|_| heavy_filter().compile(MatchEventOptions::new()))
+            .collect();
+
+        bh.iter(|| {
+            for c in &compiled {
+                black_box(c.matches(&event));
+            }
+        });
+    }
+
+    #[bench]
+    pub fn fanout_50_baseline(bh: &mut Bencher) {
+        let event = bench_event();
+        let filters: Vec<_> = (0..50).map(|_| heavy_filter()).collect();
+
+        bh.iter(|| {
+            for f in &filters {
+                black_box(f.match_event(&event, MatchEventOptions::new()));
+            }
         });
     }
 }

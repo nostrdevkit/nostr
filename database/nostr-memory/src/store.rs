@@ -543,9 +543,9 @@ impl MemoryStore {
     /// Generic query
     #[inline]
     fn internal_generic_query(&self, filter: Filter) -> impl Iterator<Item = &DatabaseEvent> {
+        let filter: CompiledFilter = filter.compile(MatchEventOptions::new());
         self.events.iter().filter(move |event| {
-            !self.deleted_ids.contains(&event.id)
-                && filter.match_event(event, MatchEventOptions::new())
+            !self.deleted_ids.contains(&event.id) && filter.matches(event.as_ref())
         })
     }
 
