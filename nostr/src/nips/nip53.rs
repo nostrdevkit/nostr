@@ -90,12 +90,13 @@ impl FromStr for LiveEventMarker {
     type Err = Error;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
+        // Many clients write the roles in lowercase
         Ok(match s {
-            "Host" => Self::Host,
-            "Speaker" => Self::Speaker,
-            "Participant" => Self::Participant,
-            "Moderator" => Self::Moderator,
-            "Owner" => Self::Owner,
+            s if s.eq_ignore_ascii_case("Host") => Self::Host,
+            s if s.eq_ignore_ascii_case("Speaker") => Self::Speaker,
+            s if s.eq_ignore_ascii_case("Participant") => Self::Participant,
+            s if s.eq_ignore_ascii_case("Moderator") => Self::Moderator,
+            s if s.eq_ignore_ascii_case("Owner") => Self::Owner,
             other => Self::Custom(other.to_string()),
         })
     }
@@ -992,6 +993,29 @@ mod tests {
         let live_event: LiveEvent = LiveEvent::try_from(tags).unwrap();
 
         assert_eq!(live_event.hashtags, ["live", "gaming"]);
+    }
+
+    #[test]
+    fn test_participant_tag_with_lowercase_role() {
+        let hex = "91cf94e5ca91cf94e5ca91cf94e5ca91cf94e5ca91cf94e5ca91cf94e5ca91cf";
+        let public_key: PublicKey = PublicKey::from_hex(hex).unwrap();
+
+        let tags: Tags = Tags::parse([
+            vec!["d", "annual-meeting-2025"],
+            vec!["p", hex, "", "host"],
+            vec!["p", hex, "", "owner"],
+            vec!["p", hex, "", "moderator"],
+            vec!["p", hex, "", "speaker"],
+            vec!["p", hex, "", "participant"],
+        ])
+        .unwrap();
+        let live_event: LiveEvent = LiveEvent::try_from(tags).unwrap();
+
+        assert_eq!(live_event.host.unwrap().public_key, public_key);
+        assert_eq!(live_event.owners, [(public_key, None)]);
+        assert_eq!(live_event.moderators, [(public_key, None)]);
+        assert_eq!(live_event.speakers, [(public_key, None)]);
+        assert_eq!(live_event.participants, [(public_key, None)]);
     }
 
     #[test]
