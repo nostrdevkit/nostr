@@ -1655,7 +1655,7 @@ impl InnerRelay {
         }
 
         // Policies may make security-sensitive decisions from event identity and content.
-        self.state.event_verifier().verify_and_cache(&event).await?;
+        self.state.event_verifier().verify_and_cache(&event)?;
 
         // Check event admission policy
         if let Some(policy) = &self.state.admit_policy {
@@ -2464,8 +2464,8 @@ mod tests {
         assert_eq!(rx.borrow().as_deref(), Some("99"));
     }
 
-    #[tokio::test]
-    async fn test_invalid_event_does_not_poison_verification_cache() {
+    #[test]
+    fn test_invalid_event_does_not_poison_verification_cache() {
         let relay = Relay::new(RelayUrl::parse("wss://relay.example.com").unwrap());
         let event = event_with_invalid_signature();
 
@@ -2477,7 +2477,6 @@ mod tests {
                     .state
                     .event_verifier()
                     .verify_and_cache(&event)
-                    .await
                     .is_err()
             );
         }
