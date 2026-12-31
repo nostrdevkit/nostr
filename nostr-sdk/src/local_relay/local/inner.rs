@@ -53,7 +53,7 @@ pub(super) struct InnerLocalRelay {
     /// Channel to notify new event received
     ///
     /// Every session will listen and check own subscriptions
-    new_event: broadcast::Sender<Event>,
+    new_event: broadcast::Sender<Arc<Event>>,
     mode: LocalRelayBuilderMode,
     rate_limit: RateLimit,
     queries_per_minute: u32,
@@ -241,7 +241,7 @@ impl InnerLocalRelay {
             while let Some(notification) = notifications.next().await {
                 // Notify about new events received by the sync
                 if let ClientNotification::Event { event, .. } = notification {
-                    self.notify_event(*event);
+                    self.notify_event(event.into());
                 }
             }
         };
@@ -260,7 +260,7 @@ impl InnerLocalRelay {
     }
 
     #[inline]
-    pub(super) fn notify_event(&self, event: Event) -> bool {
+    pub(super) fn notify_event(&self, event: Arc<Event>) -> bool {
         self.new_event.send(event).is_ok()
     }
 
@@ -425,7 +425,7 @@ impl InnerLocalRelay {
                     }
                 }
                 event = new_event.recv() => {
-                    let event: Event = match event {
+                    let event: Arc<Event> = match event {
                         Ok(event) => event,
                         Err(broadcast::error::RecvError::Lagged(skipped)) => {
                             // Lost events cannot be matched against filters anymore. End all
@@ -459,7 +459,7 @@ impl InnerLocalRelay {
                     'sub_iter: for (subscription_id, subscription) in session.subscriptions.iter() {
                         for filter in subscription.filters.iter() {
                             // Check if event matches filter
-                            if filter.matches(&event) {
+                            if filter.matches(event.as_ref()) {
                                 feed_msg(&mut tx, RelayMessage::Event {
                                     subscription_id: Cow::Borrowed(subscription_id),
                                     event: Cow::Borrowed(&event)
@@ -798,7 +798,7 @@ impl InnerLocalRelay {
                     let event_id = event.id;
 
                     // Broadcast to channel
-                    self.new_event.send(event.into_owned())?;
+                    self.notify_event(Arc::new(event.into_owned()));
 
                     // Send OK message
                     return send_msg(
@@ -819,7 +819,7 @@ impl InnerLocalRelay {
                             let event_id = event.id;
 
                             // Broadcast to channel
-                            self.new_event.send(event.into_owned())?;
+                            self.notify_event(Arc::new(event.into_owned()));
 
                             // Reply to client
                             RelayMessage::Ok {
@@ -1869,6 +1869,7 @@ mod tests {
             .content("during pause")
             .finalize(&Keys::generate())
             .unwrap();
+        let event = Arc::new(event);
         relay.save_event(&event).await.unwrap();
         for _ in 0..event_count {
             assert!(relay.notify_event(event.clone()));
@@ -1957,6 +1958,7 @@ mod tests {
             .content("after recovery")
             .finalize(&Keys::generate())
             .unwrap();
+        let event = Arc::new(event);
         assert!(relay.notify_event(event.clone()));
         let frame = next_frame(&mut client).await;
         match RelayMessage::from_json(frame).unwrap() {

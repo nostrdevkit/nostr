@@ -641,6 +641,8 @@ mod tests {
 
 #[cfg(bench)]
 mod benches {
+    use alloc::sync::Arc;
+
     use test::{Bencher, black_box};
 
     use super::*;
@@ -684,6 +686,34 @@ mod benches {
   "sig": "09e2a8b5cc4b9143138400f4ed4d00ccfb543cd9346ac01429ef4124a47284abcb72887d898b22d7433b3d72a7c6627294b64f5e93ed5bd1d27441319758276a"
 }"#;
         let event = Event::from_json(json).unwrap();
+        bh.iter(|| {
+            black_box(event.clone());
+        });
+    }
+
+    #[bench]
+    pub fn clone_event_arc(bh: &mut Bencher) {
+        let json = r#"{
+  "id": "7c9093cb5aa056f994da84b8200de3a1941d25040584c887d7d35e5d0b0fb00c",
+  "pubkey": "68d81165918100b7da43fc28f7d1fc12554466e1115886b9e7bb326f65ec4272",
+  "created_at": 1735659740,
+  "kind": 0,
+  "tags": [
+    [
+      "alt",
+      "User profile for Yuki Kishimoto"
+    ],
+    [
+      "i",
+      "github:yukibtc",
+      "69d9980b6e6b5d77a3e1e369ccaca9ba"
+    ]
+  ],
+  "content": "{\"banner\":\"https://i.imgur.com/f1h1GgJ.jpg\",\"website\":\"https://yukikishimoto.com\",\"nip05\":\"_@yukikishimoto.com\",\"picture\":\"https://yukikishimoto.com/images/avatar.jpg\",\"lud16\":\"pay@yukikishimoto.com\",\"display_name\":\"Yuki Kishimoto\",\"about\":\"GitHub: https://github.com/yukibtc\\nPGP: 86F3 105A DFA8 AB58 7268  DCD7 8D3D CD04 2496 19D1\",\"name\":\"Yuki Kishimoto\",\"displayName\":\"Yuki Kishimoto\"}",
+  "sig": "09e2a8b5cc4b9143138400f4ed4d00ccfb543cd9346ac01429ef4124a47284abcb72887d898b22d7433b3d72a7c6627294b64f5e93ed5bd1d27441319758276a"
+}"#;
+        let event = Event::from_json(json).unwrap();
+        let event = Arc::new(event);
         bh.iter(|| {
             black_box(event.clone());
         });
