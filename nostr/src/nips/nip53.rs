@@ -301,7 +301,7 @@ impl_tag_codec_conversions! {
             }
             Self::Hashtag(hashtag) => {
                 tx.push_str("t");
-                tx.push_str(&hashtag);
+                tx.push_str(&hashtag.to_lowercase());
             }
             Self::Streaming(url) => {
                 tx.push_str(STREAMING);
@@ -975,6 +975,13 @@ mod tests {
     fn test_uppercase_hashtag() {
         let tag = Nip53Tag::parse(["t", "Gaming"]).unwrap();
         assert_eq!(tag, Nip53Tag::Hashtag(String::from("gaming")));
+
+        let tag = Nip53Tag::parse(["t", "Гейминг"]).unwrap();
+        assert_eq!(tag, Nip53Tag::Hashtag(String::from("гейминг")));
+
+        // Built by hand without parsing
+        let tag = Nip53Tag::Hashtag(String::from("Гейминг")).into_raw();
+        assert_eq!(tag, ["t", "гейминг"]);
 
         let tags: Tags = Tags::parse([
             vec!["d", "annual-meeting-2025"],
