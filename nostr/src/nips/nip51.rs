@@ -63,7 +63,10 @@ impl_tag_codec_conversions! {
                 let relay_url: RelayUrl = take_relay_url(&mut iter)?;
                 Ok(Self::Relay(relay_url))
             }
-            WORD => Ok(Self::Word(take_string(&mut iter, "word")?)),
+            WORD => {
+                let word: String = take_string(&mut iter, "word")?;
+                Ok(Self::Word(word.to_lowercase()))
+            }
             _ => Err(unknown_tag()),
         }
     }
@@ -88,7 +91,7 @@ impl_tag_codec_conversions! {
             }
             Self::Word(word) => {
                 tx.push_str(WORD);
-                tx.push_str(&word);
+                tx.push_str(&word.to_lowercase());
             }
         }
     }
@@ -567,6 +570,28 @@ mod tests {
 
         assert_eq!(parsed, Nip51Tag::Word(String::from("spam")));
         assert_eq!(parsed.into_raw(), tag);
+    }
+
+    #[test]
+    fn test_word_tag_is_lowercase() {
+        let parsed = Nip51Tag::parse(["word", "Spam"]).unwrap();
+        assert_eq!(parsed, Nip51Tag::Word(String::from("spam")));
+
+        let raw = Nip51Tag::Word(String::from("СПАМ")).into_raw();
+        assert_eq!(raw, ["word", "спам"]);
+    }
+
+    #[test]
+    fn test_mute_list_words_are_lowercase() {
+        let list = MuteList {
+            words: vec![String::from("Spam")],
+            ..Default::default()
+        };
+        let tags: Tags = list.into_event_builder().tags.into();
+        let tag = tags.iter().next().unwrap();
+
+        assert_eq!(tag.kind(), "word");
+        assert_eq!(tag.content(), Some("spam"));
     }
 
     #[test]

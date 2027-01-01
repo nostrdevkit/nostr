@@ -68,6 +68,7 @@
 - Lowercase NIP-53 hashtags instead of rejecting the whole live event
 - Parse NIP-47 responses with the `UNSUPPORTED_ENCRYPTION` error code
 - Parse lowercase NIP-53 roles like `host` as the matching role instead of a custom one
+- Lowercase NIP-51 `word` tags
 
 ### Performance
 
