@@ -19,7 +19,7 @@ pub struct NostrConnectBuilder {
     pub(crate) uri: NostrConnectUri,
     pub(crate) client_keys: Keys,
     // Requests timeout.
-    pub(crate) timeout: Duration,
+    pub(crate) timeout: Option<Duration>,
     // An optional custom client, constructed externally
     pub(crate) client: Option<Client>,
     pub(crate) auth_url_handler: Option<Arc<dyn AuthUrlHandler>>,
@@ -32,16 +32,18 @@ impl NostrConnectBuilder {
         Self {
             uri,
             client_keys,
-            timeout: DEFAULT_TIMEOUT,
+            timeout: Some(DEFAULT_TIMEOUT),
             client: None,
             auth_url_handler: None,
             metadata: None,
         }
     }
 
-    /// Set default requests timeout (default: 10 secs)
+    /// Set the request timeout (default: 60 seconds).
+    ///
+    /// Pass `None` to wait indefinitely for the signer.
     #[inline]
-    pub fn timeout(mut self, timeout: Duration) -> Self {
+    pub fn timeout(mut self, timeout: Option<Duration>) -> Self {
         self.timeout = timeout;
         self
     }

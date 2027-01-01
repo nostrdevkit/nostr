@@ -35,6 +35,7 @@
 - Change `NostrConnect::new` to accept only URI and client keys
 - Move `NostrConnect::auth_url_handler` to `NostrConnectBuilder`
 - Remove `NostrConnect::status`
+- Change `NostrConnectBuilder::timeout` to accept `Option<Duration>` so callers can wait indefinitely for the signer
 
 ### Added
 
