@@ -1136,7 +1136,12 @@ impl InnerRelay {
                     return;
                 }
 
-                self.post_connection(ws_tx, ws_rx, rx_nostr, attempt).await;
+                // The connection task is never spawned again, so it must survive a panic.
+                let session = self.post_connection(ws_tx, ws_rx, rx_nostr, attempt);
+                if AssertUnwindSafe(session).catch_unwind().await.is_err() {
+                    tracing::error!(url = %self.url, "Relay connection panicked.");
+                }
+
                 self.schedule_reconnect(attempt);
             }
             Err(error) => self.connection_failed(attempt, error, last_ws_error),
@@ -4684,5 +4689,52 @@ mod tests {
             RelayStatus::Connected,
             "should be connected"
         );
+    }
+
+    #[derive(Debug)]
+    struct PanicFirstEvent(AtomicUsize);
+
+    impl AdmitPolicy for PanicFirstEvent {
+        fn admit_event<'a>(
+            &'a self,
+            _: &'a RelayUrl,
+            _: &'a SubscriptionId,
+            _: &'a Event,
+        ) -> BoxedFuture<'a, Result<AdmitStatus, Error>> {
+            Box::pin(async move {
+                if self.0.fetch_add(1, Ordering::SeqCst) == 0 {
+                    panic!("simulated panic on first event");
+                }
+                Ok(AdmitStatus::Success)
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn reconnect_after_panic_while_connected() {
+        let local = MockRelay::run().await.unwrap();
+        let event = EventBuilder::new(Kind::TextNote)
+            .content("test")
+            .finalize(&Keys::generate())
+            .unwrap();
+        let event_id = event.id;
+        local.add_event(event).await.unwrap();
+
+        let opts = RelayOptions::new()
+            .retry_interval(Duration::from_millis(100))
+            .adjust_retry_interval(false);
+        let relay = Relay::builder(local.url().await)
+            .opts(opts)
+            .admit_policy(PanicFirstEvent(AtomicUsize::default()))
+            .build();
+        let mut notifications = relay.notifications();
+
+        relay.try_connect().await.unwrap();
+        let id = relay.subscribe(Filter::new()).await.unwrap();
+
+        // The first connection panics on this event, so it can only come from the second one.
+        wait_for_subscription_event(&mut notifications, &id, &event_id).await;
+        assert_eq!(relay.status(), RelayStatus::Connected);
+        assert_eq!(relay.stats().success(), 2);
     }
 }
