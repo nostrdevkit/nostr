@@ -36,7 +36,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let timeout = Duration::from_secs(120);
 
     let connect: NostrConnect = NostrConnect::builder(uri, app_keys)
-        .timeout(timeout)
+        .timeout(Some(timeout))
         .auth_url_handler(Arc::new(MyAuthUrlHandler))
         .build()?;
 

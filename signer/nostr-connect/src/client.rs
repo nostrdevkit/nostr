@@ -34,7 +34,7 @@ pub struct NostrConnect {
     remote_signer_public_key: OnceCell<PublicKey>,
     user_public_key: OnceCell<PublicKey>,
     client: Client,
-    timeout: Duration,
+    timeout: Option<Duration>,
     auth_url_handler: Option<Arc<dyn AuthUrlHandler>>,
     metadata: Option<NostrConnectMetadata>,
 }
@@ -203,7 +203,7 @@ impl NostrConnect {
         // Send request
         self.client.send_event(&event).await?;
 
-        time::timeout(Some(self.timeout), async {
+        time::timeout(self.timeout, async {
             while let Some(notification) = notifications.next().await {
                 if let ClientNotification::Event { event, .. } = notification {
                     if event.kind != Kind::NostrConnect {
@@ -383,9 +383,9 @@ async fn get_remote_signer_public_key(
     client_keys: &Keys,
     expected_secret: &str,
     mut notifications: NotificationStream<ClientNotification>,
-    timeout: Duration,
+    timeout: Option<Duration>,
 ) -> Result<PublicKey, Error> {
-    time::timeout(Some(timeout), async {
+    time::timeout(timeout, async {
         while let Some(notification) = notifications.next().await {
             if let ClientNotification::Event { event, .. } = notification {
                 if event.kind == Kind::NostrConnect {
@@ -555,6 +555,7 @@ impl AsyncNip44 for NostrConnect {
 #[cfg(test)]
 mod tests {
     use nostr_sdk::local_relay::MockRelay;
+    use tokio::sync::oneshot;
 
     use super::*;
 
@@ -619,6 +620,72 @@ mod tests {
         assert_eq!(connect.metadata, Some(metadata));
     }
 
+    #[test]
+    fn test_builder_timeout() {
+        let keys = Keys::generate();
+        let uri = NostrConnectUri::Bunker {
+            remote_signer_public_key: keys.public_key(),
+            relays: Vec::new(),
+            secret: None,
+        };
+        let builder = NostrConnect::builder(uri, keys);
+        assert_eq!(
+            builder.clone().build().unwrap().timeout,
+            Some(Duration::from_secs(60))
+        );
+        for timeout in [Some(Duration::from_secs(3)), None] {
+            assert_eq!(
+                builder.clone().timeout(timeout).build().unwrap().timeout,
+                timeout
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn test_wait_for_signer_reply() {
+        tokio::time::timeout(Duration::from_secs(20), async {
+            let interval = Duration::from_millis(500);
+            for timeout in [Some(interval), None] {
+                let relay = MockRelay::run().await.unwrap();
+                let relay_url = relay.url().await;
+                let keys = Keys::generate();
+                let public_key = keys.public_key();
+                let metadata = NostrConnectMetadata::new("Example");
+                let uri = NostrConnectUri::Bunker {
+                    remote_signer_public_key: public_key,
+                    relays: vec![relay_url.clone()],
+                    secret: None,
+                };
+                let (received, pending) = oneshot::channel();
+                let (release, withheld) = oneshot::channel();
+                let signer = spawn_mock_signer(
+                    keys, relay_url, metadata.clone(), Some((received, withheld)),
+                ).await;
+                let connect = NostrConnect::builder(uri, Keys::generate())
+                    .timeout(timeout)
+                    .client_metadata(metadata)
+                    .build()
+                    .unwrap();
+                let request = connect.get_public_key_async();
+                tokio::pin!(request);
+                tokio::select! {
+                    result = &mut request => panic!("request finished before signer received it: {result:?}"),
+                    result = pending => result.unwrap(),
+                }
+                if timeout.is_some() {
+                    assert_eq!(request.await.unwrap_err().kind(), crate::error::ErrorKind::Timeout);
+                } else {
+                    assert!(tokio::time::timeout(interval * 2, &mut request).await.is_err());
+                    release.send(()).unwrap();
+                    assert_eq!(request.await.unwrap(), public_key);
+                }
+                signer.abort();
+            }
+        })
+        .await
+        .expect("signer reply test timed out");
+    }
+
     #[tokio::test]
     async fn test_connect_bunker_sends_client_metadata() {
         let relay = MockRelay::run().await.unwrap();
@@ -636,18 +703,12 @@ mod tests {
             secret: None,
         };
 
-        // Give the mock signer time to subscribe before the client sends the
-        // `connect` request
-        let signer = tokio::spawn(run_mock_signer(
-            signer_keys.clone(),
-            relay_url,
-            metadata.clone(),
-        ));
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        let signer =
+            spawn_mock_signer(signer_keys.clone(), relay_url, metadata.clone(), None).await;
 
         let connect = NostrConnect::builder(uri, client_keys)
             .client_metadata(metadata)
-            .timeout(Duration::from_secs(10))
+            .timeout(Some(Duration::from_secs(10)))
             .build()
             .unwrap();
 
@@ -659,11 +720,12 @@ mod tests {
         signer.abort();
     }
 
-    async fn run_mock_signer(
+    async fn spawn_mock_signer(
         signer_keys: Keys,
         relay_url: RelayUrl,
         expected_metadata: NostrConnectMetadata,
-    ) {
+        mut reply_gate: Option<(oneshot::Sender<()>, oneshot::Receiver<()>)>,
+    ) -> tokio::task::JoinHandle<()> {
         let client = Client::new();
         client.add_relay(relay_url).and_connect().await.unwrap();
 
@@ -672,48 +734,73 @@ mod tests {
             .kind(Kind::NostrConnect)
             .limit(0);
         let mut notifications = client.notifications();
-        client.subscribe(filter).await.unwrap();
+        let signer_subscription = client.subscribe(filter).await.unwrap().value;
 
-        while let Some(notification) = notifications.next().await {
-            if let ClientNotification::Event { event, .. } = notification {
-                if event.kind != Kind::NostrConnect {
-                    continue;
+        // A live-only subscription must be active before the client sends its request.
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let notification = notifications
+                    .next()
+                    .await
+                    .expect("notification stream closed");
+                if let ClientNotification::Message { message, .. } = notification {
+                    if matches!(*message, RelayMessage::EndOfStoredEvents { subscription_id, .. }
+                        if subscription_id.as_ref() == &signer_subscription)
+                    {
+                        break;
+                    }
                 }
-
-                let msg: String =
-                    nip44::decrypt(signer_keys.secret_key(), &event.pubkey, &event.content)
-                        .unwrap();
-                let msg = NostrConnectMessage::from_json(msg).unwrap();
-                let req_id = msg.id().to_string();
-
-                let result = match msg.to_request().unwrap() {
-                    NostrConnectRequest::Connect {
-                        remote_signer_public_key,
-                        secret,
-                        metadata,
-                    } => {
-                        // The `connect` request carries the client metadata as
-                        // its 4th param
-                        assert_eq!(remote_signer_public_key, signer_keys.public_key());
-                        assert_eq!(secret, None);
-                        assert_eq!(metadata, Some(expected_metadata.clone()));
-                        ResponseResult::Ack
-                    }
-                    NostrConnectRequest::GetPublicKey => {
-                        ResponseResult::GetPublicKey(signer_keys.public_key())
-                    }
-                    req => panic!("unexpected request: {req:?}"),
-                };
-
-                let response = NostrConnectMessage::response(
-                    req_id,
-                    NostrConnectResponse::new(Some(result), None),
-                );
-                let event = NostrConnectEventBuilder::new(event.pubkey, response)
-                    .finalize(&signer_keys)
-                    .unwrap();
-                client.send_event(&event).await.unwrap();
             }
-        }
+        })
+        .await
+        .expect("mock signer subscription timed out");
+
+        tokio::spawn(async move {
+            while let Some(notification) = notifications.next().await {
+                if let ClientNotification::Event { event, .. } = notification {
+                    if event.kind != Kind::NostrConnect {
+                        continue;
+                    }
+
+                    let msg: String =
+                        nip44::decrypt(signer_keys.secret_key(), &event.pubkey, &event.content)
+                            .unwrap();
+                    let msg = NostrConnectMessage::from_json(msg).unwrap();
+                    let req_id = msg.id().to_string();
+
+                    let result = match msg.to_request().unwrap() {
+                        NostrConnectRequest::Connect {
+                            remote_signer_public_key,
+                            secret,
+                            metadata,
+                        } => {
+                            // The `connect` request carries the client metadata as
+                            // its 4th param
+                            assert_eq!(remote_signer_public_key, signer_keys.public_key());
+                            assert_eq!(secret, None);
+                            assert_eq!(metadata, Some(expected_metadata.clone()));
+                            ResponseResult::Ack
+                        }
+                        NostrConnectRequest::GetPublicKey => {
+                            if let Some((received, release)) = reply_gate.take() {
+                                received.send(()).unwrap();
+                                release.await.unwrap();
+                            }
+                            ResponseResult::GetPublicKey(signer_keys.public_key())
+                        }
+                        req => panic!("unexpected request: {req:?}"),
+                    };
+
+                    let response = NostrConnectMessage::response(
+                        req_id,
+                        NostrConnectResponse::new(Some(result), None),
+                    );
+                    let event = NostrConnectEventBuilder::new(event.pubkey, response)
+                        .finalize(&signer_keys)
+                        .unwrap();
+                    client.send_event(&event).await.unwrap();
+                }
+            }
+        })
     }
 }
