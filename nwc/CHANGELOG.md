@@ -27,7 +27,7 @@
 
 -->
 
-## Unreleased
+## v0.45.4 - 2027/01/02
 
 ### Security
 

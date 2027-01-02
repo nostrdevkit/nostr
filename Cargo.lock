@@ -2004,7 +2004,7 @@ dependencies = [
 
 [[package]]
 name = "nwc"
-version = "0.45.3"
+version = "0.45.4"
 dependencies = [
  "futures-core",
  "nostr",
