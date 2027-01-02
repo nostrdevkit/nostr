@@ -69,6 +69,7 @@
 - Parse NIP-47 responses with the `UNSUPPORTED_ENCRYPTION` error code
 - Parse lowercase NIP-53 roles like `host` as the matching role instead of a custom one
 - Lowercase NIP-51 `word` tags
+- Keep the signer error when a NIP-46 response has an empty result
 
 ### Performance
 

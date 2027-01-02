@@ -467,6 +467,8 @@ impl NostrConnectResponse {
     ) -> Result<Self, Error> {
         Ok(Self {
             result: match result {
+                // Some signers reject a request with an empty result next to the error
+                Some(result) if result.is_empty() && error.is_some() => None,
                 Some(result) => Some(ResponseResult::parse(method, result)?),
                 None => None,
             },
@@ -1501,6 +1503,37 @@ mod test {
         assert!(debug.contains("[REDACTED]"));
         assert!(!debug.contains("connection-secret"));
         assert!(debug.contains("Satori"));
+    }
+
+    #[test]
+    fn test_parse_error_response_with_empty_result() {
+        let json = r#"{"id":"2581081643","result":"","error":"user rejected"}"#;
+
+        for method in [
+            NostrConnectMethod::Connect,
+            NostrConnectMethod::GetPublicKey,
+            NostrConnectMethod::SignEvent,
+            NostrConnectMethod::Nip44Decrypt,
+            NostrConnectMethod::Ping,
+        ] {
+            let message = NostrConnectMessage::from_json(json).unwrap();
+            assert_eq!(
+                message.to_response(method).unwrap(),
+                NostrConnectResponse::with_error("user rejected")
+            );
+        }
+
+        // An empty result without an error is still a result
+        let json = r#"{"id":"2581081643","result":""}"#;
+        let message = NostrConnectMessage::from_json(json).unwrap();
+        assert_eq!(
+            message
+                .to_response(NostrConnectMethod::Nip44Decrypt)
+                .unwrap(),
+            NostrConnectResponse::with_result(ResponseResult::Nip44Decrypt {
+                plaintext: String::new()
+            })
+        );
     }
 
     #[test]
