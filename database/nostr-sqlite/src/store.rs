@@ -138,7 +138,7 @@ impl NostrSqlite {
                 event.pubkey.as_bytes().as_slice(),
                 event.created_at.as_secs() as i64,
                 event.kind.as_u16() as i64,
-                &event.content,
+                event.content.as_str(),
                 tags,
                 event.sig.as_bytes(),
             ],

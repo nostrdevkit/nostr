@@ -11,7 +11,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Customize relay limits
     let mut limits = RelayLimits::default();
     limits.messages.max_size = Some(10_000);
-    limits.events.max_size = Some(3_000);
 
     // OR, disable all limits
     let limits = RelayLimits::disable();

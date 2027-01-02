@@ -386,7 +386,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(repost.kind, Kind::Repost);
-        assert_eq!(repost.content, note.as_json());
+        assert_eq!(repost.content.as_str(), note.as_json());
         assert_eq!(
             Nip18Tag::try_from(repost.tags.first().unwrap()).unwrap(),
             Nip18Tag::Event {

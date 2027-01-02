@@ -471,7 +471,7 @@ mod tests {
             .content("original")
             .finalize(&keys)
             .unwrap();
-        event.content = String::from("forged");
+        event.content = Content::from("forged");
 
         let err = client.send_event(&event).await.unwrap_err();
         assert_eq!(err.kind(), ErrorKind::Protocol);

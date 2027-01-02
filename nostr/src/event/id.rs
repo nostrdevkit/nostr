@@ -66,15 +66,18 @@ impl EventId {
     }
 
     #[must_use]
-    pub(crate) fn compute_staged(
+    pub(crate) fn compute_staged<C>(
         public_key: &PublicKey,
         created_at: &Timestamp,
         kind: &Kind,
         tags: &TagsMut,
-        content: &str,
-    ) -> Self {
+        content: C,
+    ) -> Self
+    where
+        C: AsRef<str>,
+    {
         let serialized: Vec<u8> =
-            serde_json::to_vec(&(0u8, public_key, created_at, kind, tags, content))
+            serde_json::to_vec(&(0u8, public_key, created_at, kind, tags, content.as_ref()))
                 .expect("serializing valid Nostr event fields must not fail");
         Self(Sha256Hash::hash(&serialized))
     }
@@ -270,6 +273,28 @@ mod benches {
     pub fn parse_event_id_from_hex(bh: &mut Bencher) {
         bh.iter(|| {
             black_box(EventId::from_hex(ID)).unwrap();
+        });
+    }
+
+    #[bench]
+    pub fn compute_event_id(bh: &mut Bencher) {
+        let public_key = PublicKey::from_byte_array([0; 32]);
+        let created_at = Timestamp::now();
+        let kind = Kind::TextNote;
+        let tags = Tags::parse([[
+            "e",
+            "2be17aa3031bdcb006f0fce80c146dea9c1c0268b0af2398bb673365c6444d45",
+        ]])
+        .unwrap();
+        let content = "test";
+        bh.iter(|| {
+            black_box(EventId::compute(
+                &public_key,
+                &created_at,
+                &kind,
+                &tags,
+                content,
+            ));
         });
     }
 }

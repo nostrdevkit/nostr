@@ -6,7 +6,7 @@
 //!
 //! <https://github.com/nostr-protocol/nips/blob/master/88.md>
 
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::fmt;
 use core::str::FromStr;
@@ -194,7 +194,7 @@ impl Poll {
         }
 
         Ok(Self {
-            title: event.content.clone(),
+            title: event.content.to_string(),
             r#type: poll_type,
             options,
             relays,

@@ -213,10 +213,20 @@ impl GetPublicKey for Keys {
 impl SignEvent for Keys {
     type Error = Error;
 
+    #[inline]
     fn sign_event(&self, unsigned: UnsignedEvent) -> Result<Event, Self::Error> {
-        let id: EventId = unsigned.id.unwrap_or_else(|| unsigned.compute_id());
+        // We always compute the ID, also if already set in the unsigned event, so we don't need to re-verify if the pre-set ID was valid.
+        let id: EventId = unsigned.compute_id();
         let sig: Signature = self.sign(id.as_bytes());
-        unsigned.add_signature(sig)
+        Ok(Event::new(
+            id,
+            unsigned.pubkey,
+            unsigned.created_at,
+            unsigned.kind,
+            unsigned.tags,
+            unsigned.content,
+            sig,
+        ))
     }
 }
 

@@ -177,7 +177,7 @@ macro_rules! define_ciphers {
                 &self,
                 secret_key: &SecretKey,
                 public_key: &PublicKey,
-                content: &String,
+                content: &str,
             ) -> Result<String, Error> {
                 $(
                     if self.has(Self::$const_name) {
@@ -193,7 +193,7 @@ macro_rules! define_ciphers {
                 &self,
                 secret_key: &SecretKey,
                 public_key: &PublicKey,
-                content: &String,
+                content: &str,
             ) -> Result<String, Error> {
                 $(
                     if self.has(Self::$const_name) {
@@ -1278,7 +1278,7 @@ impl Response {
     ) -> Result<Self, Error> {
         validate_wallet_event(uri, event, &[Kind::WalletConnectResponse])?;
 
-        let decrypt_res = cipher.decrypt(&uri.secret, &event.pubkey, &event.content)?;
+        let decrypt_res = cipher.decrypt(&uri.secret, &event.pubkey, event.content.as_str())?;
 
         Self::from_json(&decrypt_res)
     }
@@ -1709,7 +1709,7 @@ impl Notification {
         let decrypt_res = if event.kind == Kind::WalletConnectNotificationNip44V2 {
             nip44::decrypt(&uri.secret, &event.pubkey, &event.content)?
         } else {
-            nip04::decrypt(&uri.secret, &event.pubkey, &event.content)?
+            nip04::decrypt(&uri.secret, &event.pubkey, event.content.as_str())?
         };
 
         Self::from_json(decrypt_res)
@@ -2313,7 +2313,8 @@ mod tests {
         let request = Request::get_balance()
             .to_event(&uri, Nip47Ciphers::NIP04)
             .unwrap();
-        let plain_request = nip04::decrypt(&secret, &keys.public_key(), &request.content).unwrap();
+        let plain_request =
+            nip04::decrypt(&secret, &keys.public_key(), request.content.as_str()).unwrap();
         assert_eq!(plain_request, Request::get_balance().as_json());
 
         // multiple ciphers, a case when passing the wallet encryption tag. The

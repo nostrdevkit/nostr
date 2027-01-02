@@ -265,6 +265,7 @@ impl RelayChannels {
 #[derive(Debug)]
 pub struct SubscriptionData {
     filters: Vec<Filter>,
+    compiled: Arc<Vec<CompiledFilter>>,
     subscribed_connection: usize,
     is_auto_closing: bool,
     /// Received EOSE msg
@@ -282,6 +283,12 @@ impl SubscriptionData {
     #[inline]
     fn long_lived(filters: Vec<Filter>, subscribed_connection: usize) -> Self {
         Self {
+            compiled: Arc::new(
+                filters
+                    .iter()
+                    .map(|f| f.compile(MATCH_EVENT_OPTS))
+                    .collect(),
+            ),
             filters,
             subscribed_connection,
             is_auto_closing: false,
@@ -295,6 +302,12 @@ impl SubscriptionData {
     #[inline]
     fn auto_closing(filters: Vec<Filter>) -> Self {
         Self {
+            compiled: Arc::new(
+                filters
+                    .iter()
+                    .map(|f| f.compile(MATCH_EVENT_OPTS))
+                    .collect(),
+            ),
             filters,
             subscribed_connection: 0,
             is_auto_closing: true,
@@ -366,6 +379,7 @@ impl Clone for SubscriptionData {
     fn clone(&self) -> Self {
         Self {
             filters: self.filters.clone(),
+            compiled: self.compiled.clone(),
             subscribed_connection: self.subscribed_connection,
             is_auto_closing: self.is_auto_closing,
             received_eose: self.received_eose,
@@ -1569,15 +1583,6 @@ impl InnerRelay {
         subscription_id: SubscriptionId,
         event: Event,
     ) -> Result<Option<RelayMessage<'static>>, Error> {
-        // Check event size
-        if let Some(max_size) = self.opts.limits.events.get_max_size(&event.kind) {
-            let size: usize = event.as_json().len();
-            let max_size: usize = max_size as usize;
-            if size > max_size {
-                return Err(Error::limit_exceeded("event is too large"));
-            }
-        }
-
         // Check tags limit
         if let Some(max_num_tags) = self.opts.limits.events.get_max_num_tags(&event.kind) {
             let size: usize = event.tags.len();
@@ -1597,6 +1602,7 @@ impl InnerRelay {
             // Check if the subscription id exist and verify if the event matches the subscription filter.
             let SubscriptionData {
                 filters,
+                compiled,
                 received_eose,
                 received_events,
                 ..
@@ -1631,10 +1637,7 @@ impl InnerRelay {
             // NIP-01 treats multiple filters in the same REQ as OR: an event is
             // valid for the subscription if it matches at least one filter. Requiring every
             // filter to match would reject valid events and may incorrectly ban the relay.
-            if !filters
-                .iter()
-                .any(|f| f.match_event(&event, MATCH_EVENT_OPTS))
-            {
+            if !compiled.iter().any(|f| f.matches(&event)) {
                 // Ban the relay
                 if self.opts.ban_relay_on_mismatch {
                     self.ban();
@@ -1652,7 +1655,7 @@ impl InnerRelay {
         }
 
         // Policies may make security-sensitive decisions from event identity and content.
-        self.state.event_verifier().verify_and_cache(&event).await?;
+        self.state.event_verifier().verify_and_cache(&event)?;
 
         // Check event admission policy
         if let Some(policy) = &self.state.admit_policy {
@@ -2461,8 +2464,8 @@ mod tests {
         assert_eq!(rx.borrow().as_deref(), Some("99"));
     }
 
-    #[tokio::test]
-    async fn test_invalid_event_does_not_poison_verification_cache() {
+    #[test]
+    fn test_invalid_event_does_not_poison_verification_cache() {
         let relay = Relay::new(RelayUrl::parse("wss://relay.example.com").unwrap());
         let event = event_with_invalid_signature();
 
@@ -2474,7 +2477,6 @@ mod tests {
                     .state
                     .event_verifier()
                     .verify_and_cache(&event)
-                    .await
                     .is_err()
             );
         }
@@ -2541,7 +2543,7 @@ mod tests {
             .unwrap();
 
         let mut forged_event = valid_event;
-        forged_event.content = String::from("forged");
+        forged_event.content = Content::from("forged");
         assert!(forged_event.verify().is_err());
 
         let result = relay
@@ -2561,10 +2563,12 @@ mod tests {
 
         let filter = Filter::new().kind(Kind::TextNote).since(event.created_at);
         let matching_filter = filter.clone().author(event.pubkey);
+        let matching_filter_compiled = matching_filter.compile(MATCH_EVENT_OPTS);
         let non_matching_filter = filter.pubkey(event.pubkey);
+        let non_matching_filter_compiled = non_matching_filter.compile(MATCH_EVENT_OPTS);
 
-        assert!(matching_filter.match_event(&event, MATCH_EVENT_OPTS));
-        assert!(!non_matching_filter.match_event(&event, MATCH_EVENT_OPTS));
+        assert!(matching_filter_compiled.matches(&event));
+        assert!(!non_matching_filter_compiled.matches(&event));
 
         let url = RelayUrl::parse("wss://relay.example.com").unwrap();
         let opts = RelayOptions::default()

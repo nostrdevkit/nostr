@@ -6,10 +6,10 @@ use nostr::error::{Error, ErrorKind};
 use nostr::event::{Event, EventId, Signature};
 use nostr_database::NostrDatabase;
 use nostr_gossip::NostrGossip;
-use tokio::sync::Mutex;
 
 use crate::authenticator::Authenticator;
 use crate::monitor::Monitor;
+use crate::mutex::NonPoisoningMutex;
 use crate::policy::AdmitPolicy;
 use crate::transport::websocket::WebSocketTransport;
 
@@ -18,7 +18,7 @@ use crate::transport::websocket::WebSocketTransport;
 const MAX_VERIFICATION_CACHE_SIZE: usize = 128_000;
 
 #[derive(Debug)]
-pub(crate) struct EventVerifier(Mutex<LruCache<EventId, Signature>>);
+pub(crate) struct EventVerifier(NonPoisoningMutex<LruCache<EventId, Signature>>);
 
 impl EventVerifier {
     #[inline]
@@ -26,7 +26,9 @@ impl EventVerifier {
         let max_verification_cache_size: NonZeroUsize =
             NonZeroUsize::new(MAX_VERIFICATION_CACHE_SIZE)
                 .expect("MAX_VERIFICATION_CACHE_SIZE must be greater than 0");
-        Self(Mutex::new(LruCache::new(max_verification_cache_size)))
+        Self(NonPoisoningMutex::new(LruCache::new(
+            max_verification_cache_size,
+        )))
     }
 
     /// Check if the event was already verified or verify it.
@@ -37,8 +39,8 @@ impl EventVerifier {
     /// This may also be useful to avoid double verification if the event is received at the exact same time by many different Relay instances.
     ///
     /// This is important since event signature verification is a heavy job!
-    pub(crate) async fn verify_and_cache(&self, event: &Event) -> Result<(), Error> {
-        let mut cache = self.0.lock().await;
+    pub(crate) fn verify_and_cache(&self, event: &Event) -> Result<(), Error> {
+        let mut cache = self.0.lock();
 
         // Verify the event ID, ensuring no field has changed
         if !event.verify_id() {
@@ -118,13 +120,13 @@ impl SharedState {
 
 #[cfg(test)]
 mod tests {
-    use nostr::event::{EventBuilder, FinalizeEvent, Kind, Tags};
+    use nostr::event::{Content, EventBuilder, FinalizeEvent, Kind, Tags};
     use nostr::key::Keys;
 
     use super::*;
 
-    #[tokio::test]
-    async fn verify_and_cache_rejects_invalid_signature() {
+    #[test]
+    fn verify_and_cache_rejects_invalid_signature() {
         let keys: Keys = Keys::generate();
         let event: Event = EventBuilder::new(Kind::TextNote)
             .content("test")
@@ -138,32 +140,19 @@ mod tests {
         let event_verifier: EventVerifier = EventVerifier::new();
 
         // An invalid signature must not populate an empty cache.
-        assert!(
-            event_verifier
-                .verify_and_cache(&invalid_event)
-                .await
-                .is_err()
-        );
-        assert!(event_verifier.0.lock().await.is_empty());
+        assert!(event_verifier.verify_and_cache(&invalid_event).is_err());
+        assert!(event_verifier.0.lock().is_empty());
 
-        assert!(event_verifier.verify_and_cache(&event).await.is_ok());
+        assert!(event_verifier.verify_and_cache(&event).is_ok());
 
         // The same ID must not let an invalid signature bypass verification.
-        assert!(
-            event_verifier
-                .verify_and_cache(&invalid_event)
-                .await
-                .is_err()
-        );
-        assert_eq!(
-            event_verifier.0.lock().await.peek(&event.id),
-            Some(&event.sig)
-        );
-        assert!(event_verifier.verify_and_cache(&event).await.is_ok());
+        assert!(event_verifier.verify_and_cache(&invalid_event).is_err());
+        assert_eq!(event_verifier.0.lock().peek(&event.id), Some(&event.sig));
+        assert!(event_verifier.verify_and_cache(&event).is_ok());
     }
 
-    #[tokio::test]
-    async fn verify_and_cache_accepts_alternative_valid_signature() {
+    #[test]
+    fn verify_and_cache_accepts_alternative_valid_signature() {
         let keys: Keys = Keys::generate();
         let event: Event = EventBuilder::new(Kind::TextNote)
             .content("test")
@@ -175,26 +164,18 @@ mod tests {
         assert!(alternative_event.verify().is_ok());
 
         let event_verifier: EventVerifier = EventVerifier::new();
-        assert!(event_verifier.verify_and_cache(&event).await.is_ok());
-        assert!(
-            event_verifier
-                .verify_and_cache(&alternative_event)
-                .await
-                .is_ok()
-        );
+        assert!(event_verifier.verify_and_cache(&event).is_ok());
+        assert!(event_verifier.verify_and_cache(&alternative_event).is_ok());
         assert_eq!(
-            event_verifier.0.lock().await.peek(&event.id),
+            event_verifier.0.lock().peek(&event.id),
             Some(&alternative_event.sig)
         );
-        assert!(event_verifier.verify_and_cache(&event).await.is_ok());
-        assert_eq!(
-            event_verifier.0.lock().await.peek(&event.id),
-            Some(&event.sig)
-        );
+        assert!(event_verifier.verify_and_cache(&event).is_ok());
+        assert_eq!(event_verifier.0.lock().peek(&event.id), Some(&event.sig));
     }
 
-    #[tokio::test]
-    async fn verify_and_cache_accepts_valid_event() {
+    #[test]
+    fn verify_and_cache_accepts_valid_event() {
         let json = r#"{
   "id": "7c9093cb5aa056f994da84b8200de3a1941d25040584c887d7d35e5d0b0fb00c",
   "pubkey": "68d81165918100b7da43fc28f7d1fc12554466e1115886b9e7bb326f65ec4272",
@@ -222,17 +203,17 @@ mod tests {
         assert!(event.verify().is_ok());
 
         // Verify it and cache
-        assert!(event_verifier.verify_and_cache(&event).await.is_ok());
+        assert!(event_verifier.verify_and_cache(&event).is_ok());
 
         // At this point the event ID must be in cache, meaning that has already been verified
         {
-            let guard = event_verifier.0.lock().await;
+            let guard = event_verifier.0.lock();
             assert!(guard.peek(&event.id).is_some());
         }
     }
 
-    #[tokio::test]
-    async fn verify_and_cache_rejects_invalid_event() {
+    #[test]
+    fn verify_and_cache_rejects_invalid_event() {
         let json = r#"{
   "id": "7c9093cb5aa056f994da84b8200de3a1941d25040584c887d7d35e5d0b0fb00c",
   "pubkey": "68d81165918100b7da43fc28f7d1fc12554466e1115886b9e7bb326f65ec4272",
@@ -249,17 +230,17 @@ mod tests {
         let event: Event = Event::from_json(json).unwrap();
         assert!(event.verify().is_err());
 
-        assert!(event_verifier.verify_and_cache(&event).await.is_err());
+        assert!(event_verifier.verify_and_cache(&event).is_err());
 
         // The cache must not contains it
         {
-            let guard = event_verifier.0.lock().await;
+            let guard = event_verifier.0.lock();
             assert!(guard.peek(&event.id).is_none());
         }
     }
 
-    #[tokio::test]
-    async fn verify_and_cache_rejects_tampered_event() {
+    #[test]
+    fn verify_and_cache_rejects_tampered_event() {
         let json = r#"{
   "id": "7c9093cb5aa056f994da84b8200de3a1941d25040584c887d7d35e5d0b0fb00c",
   "pubkey": "68d81165918100b7da43fc28f7d1fc12554466e1115886b9e7bb326f65ec4272",
@@ -287,25 +268,20 @@ mod tests {
         assert!(event.verify().is_ok());
 
         // Verify it and cache
-        assert!(event_verifier.verify_and_cache(&event).await.is_ok());
+        assert!(event_verifier.verify_and_cache(&event).is_ok());
 
         // At this point the event ID must be in cache, meaning that has already been verified
         {
-            let guard = event_verifier.0.lock().await;
+            let guard = event_verifier.0.lock();
             assert!(guard.peek(&event.id).is_some());
         }
 
         // Try to change some content, without changing the event ID
         let mut invalid_event: Event = event;
-        invalid_event.content = String::from("{}");
+        invalid_event.content = Content::from("{}");
         invalid_event.tags = Tags::new();
 
         // Event verification MUST NOT pass
-        assert!(
-            event_verifier
-                .verify_and_cache(&invalid_event)
-                .await
-                .is_err()
-        );
+        assert!(event_verifier.verify_and_cache(&invalid_event).is_err());
     }
 }

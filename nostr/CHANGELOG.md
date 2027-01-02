@@ -59,6 +59,7 @@
 - Add `HttpMethod::DELETE` for NIP-98
 - Add NIP-73 `iso3166` country IDs
 - Support `NIP-A3` payto payment targets (https://github.com/nostrdevkit/nostr/pull/1467)
+- Add `CompiledFilter` for faster event matching
 
 ### Fixed
 
@@ -70,9 +71,14 @@
 - Parse lowercase NIP-53 roles like `host` as the matching role instead of a custom one
 - Lowercase NIP-51 `word` tags
 
+### Deprecated
+
+- Deprecate `Filter::match_event` in favor of `CompiledFilter::matches`
+
 ### Performance
 
 - Reduce tags allocations
+- Speedup ~2x event signing with keys
 
 ### Security
 

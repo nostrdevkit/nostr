@@ -3,14 +3,14 @@
 // Distributed under the MIT software license
 
 use alloc::boxed::Box;
-use alloc::string::String;
 use core::future::Future;
 use core::num::NonZeroU8;
 use core::pin::Pin;
 
 use super::signature::Signature;
 use super::{
-    AsyncSignEvent, Event, EventId, FinalizeEvent, FinalizeEventAsync, Kind, SignEvent, Tags,
+    AsyncSignEvent, Content, Event, EventId, FinalizeEvent, FinalizeEventAsync, Kind, SignEvent,
+    Tags,
 };
 use crate::error::{Error, ErrorKind};
 use crate::key::PublicKey;
@@ -38,7 +38,7 @@ pub struct UnsignedEvent {
     /// Tag list
     pub tags: Tags,
     /// Content
-    pub content: String,
+    pub content: Content,
 }
 
 impl UnsignedEvent {
@@ -52,7 +52,7 @@ impl UnsignedEvent {
     ) -> Self
     where
         I: Into<Tags>,
-        S: Into<String>,
+        S: Into<Content>,
     {
         Self {
             id: None,
@@ -93,7 +93,7 @@ impl UnsignedEvent {
             &self.created_at,
             &self.kind,
             &self.tags,
-            &self.content,
+            self.content.as_str(),
         )
     }
 
@@ -242,7 +242,7 @@ mod tests {
         let unsigned = UnsignedEvent::from_json(json).unwrap();
         assert_eq!(unsigned.id, Some(event_id));
         assert_eq!(
-            unsigned.content,
+            unsigned.content.as_str(),
             "uRuvYr585B80L6rSJiHocw==?iv=oh6LVqdsYYol3JfFnXTbPA=="
         );
         assert_eq!(unsigned.kind, Kind::EncryptedDirectMessage);
@@ -254,7 +254,7 @@ mod tests {
         let unsigned = UnsignedEvent::from_json(json).unwrap();
         assert_eq!(unsigned.id, None);
         assert_eq!(
-            unsigned.content,
+            unsigned.content.as_str(),
             "uRuvYr585B80L6rSJiHocw==?iv=oh6LVqdsYYol3JfFnXTbPA=="
         );
         assert_eq!(unsigned.kind, Kind::EncryptedDirectMessage);

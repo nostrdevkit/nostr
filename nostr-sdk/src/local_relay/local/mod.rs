@@ -132,7 +132,7 @@ impl LocalRelay {
             return false;
         }
 
-        self.inner.notify_event(event)
+        self.inner.notify_event(Arc::new(event))
     }
 
     /// Save the event to the database and, if success, notify the subscribers.
@@ -142,7 +142,7 @@ impl LocalRelay {
         let status = self.inner.save_event(&event).await?;
 
         if status.is_success() {
-            self.inner.notify_event(event);
+            self.inner.notify_event(Arc::new(event));
         }
 
         Ok(status)

@@ -61,7 +61,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
             // Check kind
             if event.kind == Kind::EncryptedDirectMessage {
-                if let Ok(msg) = nip04::decrypt(keys.secret_key(), &event.pubkey, &event.content) {
+                if let Ok(msg) =
+                    nip04::decrypt(keys.secret_key(), &event.pubkey, event.content.as_str())
+                {
                     println!("DM: {msg}");
                 } else {
                     tracing::error!("Impossible to decrypt direct message");

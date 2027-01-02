@@ -9,7 +9,7 @@ use std::str::FromStr;
 use flatbuffers::{FlatBufferBuilder, ForwardsUOffset, Vector, VectorIter};
 use nostr::error::{Error, ErrorKind};
 use nostr::event::{Event, EventId, Kind, Signature, TagRef, Tags, TagsIter};
-use nostr::filter::SingleLetterTag;
+use nostr::filter::{MatchableEvent, SingleLetterTag};
 use nostr::key::PublicKey;
 use nostr::types::Timestamp;
 
@@ -317,8 +317,38 @@ impl<'a> From<&'a Event> for DatabaseEvent<'a> {
             created_at: event.created_at,
             kind: event.kind.as_u16(),
             tags: DatabaseTags(InnerTags::Tags(&event.tags)),
-            content: &event.content,
+            content: event.content.as_str(),
             sig: event.sig.as_ref(),
         }
+    }
+}
+
+impl MatchableEvent for DatabaseEvent<'_> {
+    fn id(&self) -> &[u8; 32] {
+        self.id
+    }
+
+    fn author(&self) -> &[u8; 32] {
+        self.pubkey
+    }
+
+    fn kind(&self) -> u16 {
+        self.kind
+    }
+
+    fn created_at(&self) -> u64 {
+        self.created_at.as_secs()
+    }
+
+    fn content(&self) -> &[u8] {
+        self.content.as_bytes()
+    }
+
+    fn empty_tags(&self) -> bool {
+        self.tags.is_empty()
+    }
+
+    fn tags_iter(&self) -> impl Iterator<Item = (SingleLetterTag, &str)> {
+        self.tags.iter().filter_map(|t| t.extract())
     }
 }

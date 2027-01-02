@@ -123,7 +123,10 @@ mod tests {
         let event: Event = request.finalize(&keys).unwrap();
 
         assert_eq!(event.kind, Kind::EventDeletion);
-        assert_eq!(event.content, "these posts were published by accident");
+        assert_eq!(
+            event.content.as_str(),
+            "these posts were published by accident"
+        );
 
         let tags = Tags::parse([
             vec![
