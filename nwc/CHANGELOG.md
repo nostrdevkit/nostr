@@ -27,6 +27,12 @@
 
 -->
 
+## Unreleased
+
+### Security
+
+- Reject wallet notification events older than the notifications subscription start
+
 ## v0.45.3 - 2026/11/21
 
 ### Fixed
