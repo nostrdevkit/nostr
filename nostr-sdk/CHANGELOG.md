@@ -69,6 +69,7 @@
 - Log `LocalRelay` WebSocket read errors, such as a client disconnecting without a close frame, at debug level instead of error.
 - Send `AUTH` challenge when a `LocalRelay` query or write policy returns `MachineReadablePrefix::AuthRequired`
 - Catch panics during relay dialing to prevent inconsistent relay state (https://github.com/nostrdevkit/nostr/pull/1552)
+- Catch panics while a relay is connected, so it reconnects instead of staying `Connected` with a dead connection task.
 
 ### Deprecated
 
