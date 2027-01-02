@@ -70,6 +70,7 @@
 - Send `AUTH` challenge when a `LocalRelay` query or write policy returns `MachineReadablePrefix::AuthRequired`
 - Catch panics during relay dialing to prevent inconsistent relay state (https://github.com/nostrdevkit/nostr/pull/1552)
 - Catch panics while a relay is connected, so it reconnects instead of staying `Connected` with a dead connection task.
+- Don't hold the pool lock while waiting for the relays to connect
 
 ### Deprecated
 

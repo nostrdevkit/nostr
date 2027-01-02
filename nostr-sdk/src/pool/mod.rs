@@ -277,37 +277,53 @@ impl RelayPool {
     }
 
     pub(crate) async fn wait_for_connection(&self, timeout: Duration) {
-        // Lock with read shared access
-        let relays = self.relays.read().await;
+        let futures = {
+            let relays = self.relays.read().await;
 
-        // Compose futures
-        let mut futures = Vec::with_capacity(relays.len());
-        for relay in relays.values() {
-            futures.push(relay.wait_for_connection(timeout));
-        }
+            let mut futures = Vec::with_capacity(relays.len());
+
+            // We clone the relays to avoid holding the lock while waiting for the relays to connect (https://github.com/nostrdevkit/nostr/issues/1572)
+            #[allow(clippy::unnecessary_to_owned)]
+            // Clippy false-positive: we need to clone the relay
+            for relay in relays.values().cloned() {
+                futures.push(async move { relay.wait_for_connection(timeout).await });
+            }
+
+            futures
+        };
 
         // Join futures
         future::join_all(futures).await;
     }
 
     pub(crate) async fn try_connect(&self, timeout: Duration) -> Output<()> {
-        // Lock with read shared access
-        let relays = self.relays.read().await;
+        let (urls, futures) = {
+            let relays = self.relays.read().await;
 
-        let mut urls: Vec<RelayUrl> = Vec::with_capacity(relays.len());
-        let mut futures = Vec::with_capacity(relays.len());
-        let mut output: Output<()> = Output::default();
+            let mut urls: Vec<RelayUrl> = Vec::with_capacity(relays.len());
+            let mut futures = Vec::with_capacity(relays.len());
 
-        // Filter only relays that can connect and compose futures
-        for relay in relays.values().filter(|r| r.status().can_connect()) {
-            urls.push(relay.url().clone());
-            futures.push(relay.try_connect().timeout(timeout).into_future());
-        }
+            // Filter only relays that can connect and compose futures
+            // We clone the relays to avoid holding the lock while waiting for the relays to connect (https://github.com/nostrdevkit/nostr/issues/1572)
+            #[allow(clippy::unnecessary_to_owned)]
+            // Clippy false-positive: we need to clone the relay
+            for relay in relays
+                .values()
+                .filter(|r| r.status().can_connect())
+                .cloned()
+            {
+                urls.push(relay.url().clone());
+                futures.push(async move { relay.try_connect().timeout(timeout).await });
+            }
+
+            (urls, futures)
+        };
 
         // TODO: use semaphore to limit number concurrent connections?
 
-        // Join futures
         let list = future::join_all(futures).await;
+
+        let mut output: Output<()> = Output::default();
 
         // Iterate results and compose output
         for (url, result) in urls.into_iter().zip(list) {
@@ -339,11 +355,8 @@ impl RelayPool {
         url: &RelayUrl,
         wait: Option<Duration>,
     ) -> Result<(), Error> {
-        // Lock with read shared access
-        let relays = self.relays.read().await;
-
-        // Get relay
-        let relay: &Relay = relays.get(url).ok_or_else(Error::relay_not_found)?;
+        // We get a cloned relay to avoid holding the lock while waiting for the relay to connect (https://github.com/nostrdevkit/nostr/issues/1572)
+        let relay: Relay = self.relay(url).await.ok_or_else(Error::relay_not_found)?;
 
         // Connect
         relay.connect();
@@ -360,11 +373,8 @@ impl RelayPool {
         url: &RelayUrl,
         timeout: Duration,
     ) -> Result<(), Error> {
-        // Lock with read shared access
-        let relays = self.relays.read().await;
-
-        // Get relay
-        let relay: &Relay = relays.get(url).ok_or_else(Error::relay_not_found)?;
+        // We get a cloned relay to avoid holding the lock while waiting for the relay to connect (https://github.com/nostrdevkit/nostr/issues/1572)
+        let relay: Relay = self.relay(url).await.ok_or_else(Error::relay_not_found)?;
 
         // Try to connect
         relay.try_connect().timeout(timeout).await?;
@@ -967,4 +977,130 @@ fn shutdown(
 
     // Send shutdown notification
     let _ = notification_sender.send(ClientNotification::Shutdown);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::future::Future;
+    use std::sync::Arc;
+
+    use tokio::net::{TcpListener, TcpStream};
+    use tokio::sync::Notify;
+
+    use super::*;
+    use crate::client::Client;
+
+    const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+
+    const POOL_TIMEOUT: Duration = Duration::from_secs(2);
+
+    /// A relay that accepts the TCP connections but never answers
+    /// the WebSocket handshake.
+    ///
+    /// Returns the relay URL, a notifier triggered when a connection is
+    /// accepted and the handle of the server task.
+    async fn stalled_relay() -> (RelayUrl, Arc<Notify>, tokio::task::JoinHandle<()>) {
+        let listener: TcpListener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+
+        let accepted: Arc<Notify> = Arc::new(Notify::new());
+
+        let notified = accepted.clone();
+        let server = tokio::spawn(async move {
+            let mut streams: Vec<TcpStream> = Vec::new();
+
+            while let Ok((stream, _)) = listener.accept().await {
+                notified.notify_one();
+
+                // Keep the sockets open, otherwise the clients would fail
+                // the handshake instead of waiting for the response
+                streams.push(stream);
+            }
+        });
+
+        let url = RelayUrl::parse(&format!("ws://{address}")).unwrap();
+
+        (url, accepted, server)
+    }
+
+    /// Composes a connect call and checks that it doesn't hold the relays
+    /// lock while waiting for the relay to connect: adding, removing and
+    /// getting relays must not wait for a relay that is stuck connecting
+    /// (https://github.com/nostrdevkit/nostr/issues/1572)
+    async fn assert_pool_is_not_blocked_while_connecting<F, Fut>(connect: F)
+    where
+        F: FnOnce(Client, RelayUrl) -> Fut + Send + 'static,
+        Fut: Future<Output = ()> + Send + 'static,
+    {
+        let (slow, accepted, server) = stalled_relay().await;
+
+        let client: Client = Client::default();
+        client.add_relay(&slow).await.unwrap();
+        client.add_relay("wss://relay.example.com").await.unwrap();
+
+        let handle = tokio::spawn(connect(client.clone(), slow.clone()));
+
+        // The connection attempt is now waiting for the handshake response
+        tokio::time::timeout(CONNECT_TIMEOUT, accepted.notified())
+            .await
+            .expect("the connection attempt must reach the relay");
+
+        // Pool operations must not wait for the relay to connect
+        tokio::time::timeout(POOL_TIMEOUT, async {
+            // Remove a relay (write lock)
+            client
+                .remove_relay("wss://relay.example.com")
+                .force()
+                .await
+                .unwrap();
+
+            // Add a relay (write lock)
+            let added = client.add_relay("wss://another.example.com").await.unwrap();
+            assert!(added);
+
+            // Get a relay (read lock)
+            assert!(client.relay(&slow).await.unwrap().is_some());
+        })
+        .await
+        .expect("pool operations must not wait for a relay to connect");
+
+        // The connect call is still waiting for the handshake response
+        assert!(!handle.is_finished());
+
+        handle.abort();
+        server.abort();
+        client.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn try_connect_relay_does_not_block_the_pool() {
+        assert_pool_is_not_blocked_while_connecting(|client, url| async move {
+            let _ = client.try_connect_relay(url).timeout(CONNECT_TIMEOUT).await;
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn try_connect_does_not_block_the_pool() {
+        assert_pool_is_not_blocked_while_connecting(|client, _url| async move {
+            let _ = client.try_connect().timeout(CONNECT_TIMEOUT).await;
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn connect_relay_and_wait_does_not_block_the_pool() {
+        assert_pool_is_not_blocked_while_connecting(|client, url| async move {
+            let _ = client.connect_relay(url).and_wait(CONNECT_TIMEOUT).await;
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn connect_and_wait_does_not_block_the_pool() {
+        assert_pool_is_not_blocked_while_connecting(|client, _url| async move {
+            client.connect().and_wait(CONNECT_TIMEOUT).await;
+        })
+        .await;
+    }
 }
