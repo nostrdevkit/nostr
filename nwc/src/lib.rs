@@ -13,7 +13,7 @@
 use std::collections::HashMap;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::Duration;
 
 use futures_core::Stream;
@@ -34,6 +34,11 @@ use self::builder::NostrWalletConnectBuilder;
 use self::error::Error;
 
 const NOTIFICATIONS_ID: &str = "nwc-notifications";
+
+/// Tolerance, in seconds, granted to the events received through the notifications
+/// subscription when checking their age against the start of the subscription, to
+/// absorb clock differences between the client and the wallet service.
+const NOTIFICATIONS_CLOCK_TOLERANCE: u64 = 60;
 
 #[allow(missing_docs)]
 #[deprecated(since = "0.45.0", note = "Use NostrWalletConnect instead")]
@@ -79,6 +84,7 @@ pub struct NostrWalletConnect {
     relay_opts: RelayOptions,
     bootstrapped: Arc<AtomicBool>,
     notifications_subscribed: Arc<AtomicBool>,
+    notifications_since: Arc<AtomicU64>,
 }
 
 impl NostrWalletConnect {
@@ -124,6 +130,7 @@ impl NostrWalletConnect {
             cipher: Arc::new(AtomicCipher::from(builder.cipher)),
             bootstrapped: Arc::new(AtomicBool::new(false)),
             notifications_subscribed: Arc::new(AtomicBool::new(false)),
+            notifications_since: Arc::new(AtomicU64::new(0)),
         }
     }
 
@@ -301,6 +308,20 @@ impl NostrWalletConnect {
         GetInfo::new(self)
     }
 
+    /// Get the time the notifications subscription started
+    ///
+    /// Returns `None` if the notifications subscription is not active.
+    #[inline]
+    fn notifications_since(&self) -> Option<Timestamp> {
+        let secs: u64 = self.notifications_since.load(Ordering::SeqCst);
+
+        if secs == 0 {
+            return None;
+        }
+
+        Some(Timestamp::from_secs(secs))
+    }
+
     /// Subscribe to wallet notifications
     pub async fn subscribe_to_notifications(&self) -> Result<(), Error> {
         if self.notifications_subscribed.load(Ordering::SeqCst) {
@@ -318,14 +339,21 @@ impl NostrWalletConnect {
         tracing::debug!("Client pubkey: {}", client_pubkey);
         tracing::debug!("Wallet service pubkey: {}", self.uri.public_key);
 
-        let notification_filter = Filter::new()
+        // Remember when the subscription started: the relay may ignore the `since`
+        // of the subscription and deliver events older than it, so the age of the
+        // received events is also enforced locally while streaming notifications.
+        let since: Timestamp = Timestamp::now();
+        self.notifications_since
+            .store(since.as_secs(), Ordering::SeqCst);
+
+        let notification_filter: Filter = Filter::new()
             .author(self.uri.public_key)
             .pubkey(client_pubkey)
             .kinds([
                 Kind::WalletConnectNotification,
                 Kind::WalletConnectNotificationNip44V2,
             ])
-            .since(Timestamp::now());
+            .since(since);
 
         tracing::debug!("Notification filter: {:?}", notification_filter);
 
@@ -346,12 +374,19 @@ impl NostrWalletConnect {
             .unsubscribe(&SubscriptionId::new(NOTIFICATIONS_ID))
             .await?;
         self.notifications_subscribed.store(false, Ordering::SeqCst);
+        self.notifications_since.store(0, Ordering::SeqCst);
         Ok(())
     }
 
     /// Get a new notification stream
     ///
     /// The stream terminates when the client shutdowns.
+    ///
+    /// Events created before the subscription started are discarded, since a relay
+    /// may ignore the `since` of the subscription and redeliver notifications
+    /// already received in a previous session. Note that a relay can still delay
+    /// a genuine notification: applications should process each payment hash only
+    /// once.
     pub fn notifications(
         &self,
     ) -> Pin<Box<dyn Stream<Item = Result<Notification, Error>> + Send + '_>> {
@@ -376,6 +411,21 @@ impl NostrWalletConnect {
                 if subscription_id.as_str() != NOTIFICATIONS_ID {
                     tracing::trace!("Ignoring event with subscription id: {}", subscription_id);
                     return None;
+                }
+
+                // The relay may ignore the `since` of the subscription and deliver
+                // events older than its start, possibly replaying notifications
+                // already received in a previous session: enforce the lower bound
+                // locally, allowing a small tolerance for clock differences.
+                if let Some(since) = self.notifications_since() {
+                    if predates_subscription_start(event.created_at, since) {
+                        tracing::warn!(
+                            "Ignoring event older than the notifications subscription start: id={}, created_at={}",
+                            event.id,
+                            event.created_at
+                        );
+                        return None;
+                    }
                 }
 
                 if event.kind != Kind::WalletConnectNotification
@@ -432,6 +482,13 @@ impl NostrWalletConnect {
     }
 }
 
+/// Check if an event received through the notifications subscription was created
+/// before the subscription started, with a tolerance for clock differences.
+#[inline]
+fn predates_subscription_start(created_at: Timestamp, since: Timestamp) -> bool {
+    created_at < since - NOTIFICATIONS_CLOCK_TOLERANCE
+}
+
 /// Check that a NIP-47 response event answers the given request event.
 fn verify_response_correlation(
     uri_keys: &Keys,
@@ -468,6 +525,20 @@ mod tests {
             balance: 0xDEADBEEF,
         })),
     };
+
+    const NOTIFICATION_JSON: &str = r#"{
+        "notification_type": "payment_received",
+        "notification": {
+            "type": "incoming",
+            "invoice": "lnbc1",
+            "preimage": "00",
+            "payment_hash": "11",
+            "amount": 1000,
+            "fees_paid": 0,
+            "created_at": 1700000000,
+            "settled_at": 1700000001
+        }
+    }"#;
 
     #[test]
     fn test_verify_response_correlation() {
@@ -788,20 +859,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_notifications_yields_both_notification_kinds() {
-        const NOTIFICATION_JSON: &str = r#"{
-            "notification_type": "payment_received",
-            "notification": {
-                "type": "incoming",
-                "invoice": "lnbc1",
-                "preimage": "00",
-                "payment_hash": "11",
-                "amount": 1000,
-                "fees_paid": 0,
-                "created_at": 1700000000,
-                "settled_at": 1700000001
-            }
-        }"#;
-
         let relay = MockRelay::run().await.unwrap();
         let relay_url = relay.url().await;
         let (wkeys, ckeys, uri) = create_keys(relay_url.clone());
@@ -857,5 +914,75 @@ mod tests {
         let notifications: Vec<Notification> =
             notifications.map(|res| res.unwrap()).collect().await;
         assert_eq!(notifications, [expected.clone(), expected]);
+    }
+
+    #[test]
+    fn test_predates_subscription_start() {
+        let since = Timestamp::now();
+
+        // Replayed event: created long before the subscription started.
+        assert!(predates_subscription_start(since - 3_600, since));
+
+        // Genuine event created slightly before the subscription started:
+        // tolerated, to absorb clock differences.
+        assert!(!predates_subscription_start(
+            since - NOTIFICATIONS_CLOCK_TOLERANCE,
+            since
+        ));
+
+        // Genuine event created after the subscription started.
+        assert!(!predates_subscription_start(since + 1, since));
+    }
+
+    #[tokio::test]
+    async fn test_notifications_reject_events_older_than_subscription_start() {
+        let relay = MockRelay::run().await.unwrap();
+        let relay_url = relay.url().await;
+        let (wkeys, ckeys, uri) = create_keys(relay_url.clone());
+        let nwc = NostrWalletConnect::new(uri);
+
+        // Unfiltered client notifications, used to synchronize with the relay.
+        let mut client_notifications = nwc.client().notifications();
+
+        nwc.subscribe_to_notifications().await.unwrap();
+        next_matching(&mut client_notifications, |n| {
+            matches!(n, ClientNotification::Message { message, .. }
+                if matches!(**message, RelayMessage::EndOfStoredEvents { .. }))
+        })
+        .await;
+
+        // Pretend the subscription started far in the future with respect to the
+        // event published below, i.e., as if the event was created long before
+        // the subscription started and replayed by the relay.
+        let since = Timestamp::now() + 3_600;
+        nwc.notifications_since
+            .store(since.as_secs(), Ordering::SeqCst);
+
+        let notifications = nwc.notifications();
+
+        let expected = Notification::from_json(NOTIFICATION_JSON).unwrap();
+        let wallet = Client::new();
+        wallet.add_relay(relay_url).and_connect().await.unwrap();
+        let content = Nip47Ciphers::NIP04
+            .encrypt(wkeys.secret_key(), &ckeys.public_key(), &expected.as_json())
+            .unwrap();
+        let event = EventBuilder::new(Kind::WalletConnectNotification)
+            .content(content)
+            .tag(ckeys.public_key())
+            .finalize(&wkeys)
+            .unwrap();
+        wallet.send_event(&event).await.unwrap();
+
+        // The relay forwards the event, since it matches the subscription filter...
+        next_matching(&mut client_notifications, |n| {
+            matches!(n, ClientNotification::Event { .. })
+        })
+        .await;
+        nwc.shutdown().await;
+
+        // ...but the stream must discard it, being older than the subscription start.
+        let notifications: Vec<Notification> =
+            notifications.map(|res| res.unwrap()).collect().await;
+        assert!(notifications.is_empty());
     }
 }
